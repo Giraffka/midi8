@@ -1,6 +1,6 @@
 import {useLanguage} from './language';
-import React, {memo, useCallback, useEffect, useMemo, useRef, useState} from 'react';
-import {FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
+import {Animated, FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
 import {normalizeTimeSignature,ticksPerBar} from './meter';
 import {indexNotesByPitch, notesInRange} from './rollTimeline';
 import {noteCountLabel} from './secondaryTranslations';
@@ -80,13 +80,14 @@ function Arrow({next,disabled,onPress}) {
 }
 
 // Each cell owns one bar and all its tracks. The native list scrolls notes and ruler together.
-const TimeBar = memo(function TimeBar({bar,barTicks,beats,width,index,end,cursorTick,onOpenTrack,mutedParts}) {
+const TimeBar = memo(function TimeBar({bar,barTicks,beats,width,index,end,cursorPosition,cursorAtEnd,onOpenTrack,mutedParts}) {
   const {t}=useLanguage();
   const from=bar*barTicks;
   const to=Math.min(end,from+barTicks);
   const marks=useMemo(()=>tracks.map(({id})=>marksForBar(index[id],id,from,to,barTicks,beats.length)),[index,from,to,barTicks,beats]);
   const playable=from<end;
   const fraction=Math.max(0,(to-from)/barTicks);
+  const cursorX=useMemo(()=>cursorPosition && Animated.multiply(cursorPosition,width),[cursorPosition,width]);
   return <View style={{width}}>
     <View style={styles.measure}>{playable && <Text accessibilityLabel={t('Такт {bar}',{bar:bar+1})} style={styles.measureNumber}>{bar+1}</Text>}</View>
     <View style={styles.body}>
@@ -99,25 +100,37 @@ const TimeBar = memo(function TimeBar({bar,barTicks,beats,width,index,end,cursor
         <Lane track={track} marks={marks[i]} muted={mutedParts.includes(track.id)}/>
       </Pressable>)}
       {fraction<1 && <View pointerEvents="none" style={[styles.afterEnd,{left:pct(fraction)}]}/>}
-      {cursorTick!=null && <View pointerEvents="none" style={[styles.cursor,{
-        left:pct((cursorTick-from)/barTicks),marginLeft:cursorTick===end?-2:0
+      {cursorX && <Animated.View pointerEvents="none" style={[styles.cursor,{
+        marginLeft:cursorAtEnd?-2:0,transform:[{translateX:cursorX}]
       }]}/>}
     </View>
   </View>;
 });
 
-export default function ArrangementTracks({notes,lengthTicks,progress,onOpenTrack,playing=false,mutedParts,onTogglePart,timeSignature}) {
-  const {language,t}=useLanguage();
+export default function ArrangementTracks({progress,timeSignature,lengthTicks,playing=false,...props}) {
   const barTicks=ticksPerBar(timeSignature);
   const beatCount=normalizeTimeSignature(timeSignature).numerator;
+  const end=Math.max(0,lengthTicks);
+  const tick=Number.isFinite(progress)?Math.max(0,Math.min(end,progress)):null;
+  const playingBar=Math.floor(Math.max(0,Math.min(tick??0,end-1))/barTicks);
+  const fraction=tick===null?0:(tick-playingBar*barTicks)/barTicks;
+  const [cursorPosition]=useState(()=>new Animated.Value(fraction,{useNativeDriver:true}));
+  useLayoutEffect(()=>{cursorPosition.setValue(fraction);},[cursorPosition,fraction]);
+  return <TrackOverview {...props} barTicks={barTicks} beatCount={beatCount} end={end} playing={playing}
+    playingBar={playingBar} cursorBar={tick===null?null:playingBar} cursorPosition={cursorPosition}
+    atCursorEnd={tick!==null && tick===end} seekTick={playing?null:tick}/>;
+}
+
+// Audio reports move the native cursor independently. Reconcile the timeline only
+// when its measure, navigation, or track content changes.
+const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,playing,playingBar,cursorBar,
+  cursorPosition,atCursorEnd,seekTick,onOpenTrack,mutedParts,onTogglePart}) {
+  const {language,t}=useLanguage();
   const beats=useMemo(()=>Array.from({length:beatCount},(_,i)=>i),[beatCount]);
   const index=useMemo(()=>trackIndex(notes),[notes]);
-  const end=Math.max(0,lengthTicks);
   const bars=Math.max(1,Math.ceil(end/barTicks));
   const data=useMemo(()=>Array.from({length:Math.max(bars,VISIBLE_BARS)},(_,i)=>i),[bars]);
   const maxFirst=Math.max(0,bars-VISIBLE_BARS);
-  const tick=Number.isFinite(progress)?Math.max(0,Math.min(end,progress)):null;
-  const playingBar=Math.floor(Math.max(0,Math.min(tick??0,end-1))/barTicks);
   const follow=Math.min(maxFirst,Math.floor(playingBar/VISIBLE_BARS)*VISIBLE_BARS);
   const list=useRef(null);
   const position=useRef(follow);
@@ -140,7 +153,7 @@ export default function ArrangementTracks({notes,lengthTicks,progress,onOpenTrac
 
   // Only page at a musical boundary while playing. A deliberate seek, stop, or new project
   // also repositions the overview. Resizing alone preserves the manually scrolled location.
-  const cue=playing?follow:tick;
+  const cue=playing?follow:seekTick;
   const previous=useRef({notes,end,cue,playing,barTicks});
   useEffect(()=>{
     const old=previous.current;
@@ -200,11 +213,12 @@ export default function ArrangementTracks({notes,lengthTicks,progress,onOpenTrac
         onScrollBeginDrag={()=>{touching.current=true;}} onScrollEndDrag={()=>{touching.current=false;}}
         onMomentumScrollBegin={()=>{touching.current=true;}} onMomentumScrollEnd={()=>{touching.current=false;}}
         renderItem={({item})=><TimeBar bar={item} barTicks={barTicks} beats={beats} width={barWidth} index={index} end={end}
-          cursorTick={tick!==null && item===playingBar?tick:null} onOpenTrack={onOpenTrack} mutedParts={mutedParts}/>}
+          cursorPosition={item===cursorBar?cursorPosition:null} cursorAtEnd={atCursorEnd && item===cursorBar}
+          onOpenTrack={onOpenTrack} mutedParts={mutedParts}/>}
       />}
     </View>
   </View>;
-}
+});
 
 const styles=StyleSheet.create({
   panel:{flexDirection:'row',overflow:'hidden',borderRadius:15,borderWidth:1,borderColor:C.border},
@@ -226,6 +240,6 @@ const styles=StyleSheet.create({
   mutedLane:{opacity:.35},
   lane:{flex:1,overflow:'hidden'},hit:{position:'absolute',height:6,borderRadius:3},
   note:{position:'absolute',height:4,minWidth:2,borderRadius:2},
-  cursor:{position:'absolute',width:2,top:0,bottom:0,backgroundColor:C.rose},
+  cursor:{position:'absolute',left:0,width:2,top:0,bottom:0,backgroundColor:C.rose},
   pressed:{opacity:.74}
 });

@@ -68,12 +68,14 @@ for (const [name,signature,bar,beat,subdivision] of [
     assert.deepEqual(seeks,[bar*1.5,beat]);
     const overview=viewer('ArrangementTracks'),overviewProps={...props,progress:bar+beat/2,mutedParts:[],
       onOpenTrack:(id,i)=>opened.push([id,i])};
-    const overviewTree=()=>elements(overview.render(overview.component,overviewProps));
+    const overviewElement=overview.component(overviewProps);
+    const overviewTree=()=>elements(overview.render(overviewElement.type,overviewElement.props));
     overviewTree().find(n=>n.props.onLayout).props.onLayout({nativeEvent:{layout:{width:2*width}}});
     const list=overviewTree().find(n=>n.type==='FlatList');
     assert.deepEqual(list.props.data,[0,1,2]);
     const cell=list.props.renderItem({item:1});
-    assert.equal(cell.props.cursorTick,bar+beat/2);assert.equal(cell.props.barTicks,bar);
+    assert.equal(cell.props.cursorPosition.value,beat/(2*bar));assert.equal(cell.props.barTicks,bar);
+    assert.equal(list.props.renderItem({item:0}).props.cursorPosition,null);
     assert.equal(cell.props.beats.length,grid.beats.length);
     elements(overview.render(cell.type,cell.props)).find(e=>e.type==='Pressable').props.onPress();
     assert.deepEqual(opened,[['drums',1]]);

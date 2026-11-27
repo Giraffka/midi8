@@ -611,13 +611,13 @@ function Workspace() {
     setSolo(id!==null);
     setPlaybackPart(id);
   }
-  function toggleTrackSound(id) {
+  const toggleTrackSound=useCallback(id=>{
     const current=mutedRef.current;
     const next=current.includes(id)?current.filter(part=>part!==id):[...current,id];
     mutedRef.current=next;
-    setMutedParts(next);
     setPlaybackMuted(next);
-  }
+    setMutedParts(mutedRef.current);
+  },[]);
   function navigate(next) {
     if (tab==='generate' && next!=='generate') pending.current?.abort();
     if (soloPart.current!==null) chooseSolo(null);

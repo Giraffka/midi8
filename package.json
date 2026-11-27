@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@expo/vector-icons": "^15.1.1",
+    "base64-js": "1.5.1",
     "expo": "58.0.26",
     "expo-audio": "~58.0.12",
     "expo-clipboard": "~58.0.4",
@@ -21,6 +22,7 @@
     "expo-updates": "~58.0.22",
     "react": "19.3.0",
     "react-native": "0.88.1",
-    "react-native-safe-area-context": "5.11.1"
+    "react-native-safe-area-context": "5.11.1",
+    "react-native-webview": "14.0.1"
   }
 }
