@@ -1,6 +1,7 @@
 /node_modules/
 /.expo/
 /dist/
+/.local-archive/
 .DS_Store
 .env
 .env.*
