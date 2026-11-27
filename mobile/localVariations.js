@@ -36,6 +36,7 @@ const family={
   funk:'soul',bossa:'soul',soul:'soul'
 };
 const previous=new Map();
+const kickLockedStyles=new Set(['metal','groove','nu','dnb','thrash','metalcore']);
 
 function seededRandom(seed) {
   let state=2166136261;
@@ -79,7 +80,7 @@ function drumPattern(plan,baseKicks,baseHats,open,bar) {
 }
 
 function bassPattern(plan,base,kicks,genre) {
-  const locked=['metal','groove','nu','dnb','thrash','metalcore'].includes(genre);
+  const locked=kickLockedStyles.has(genre);
   // Variations can change the kick pattern. Move nearby riff attacks onto the
   // actual kick without moving the downbeat or erasing the between-kick notes.
   const aligned=new Map();
