@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 359 120" width="1077" height="360" role="img" aria-labelledby="title">
+  <title id="title">midi8</title>
+  <g transform="translate(11 2) skewX(-7)" fill="#F5EBE6" fill-rule="evenodd">
+    <path d="M5 104V36h15l1 8c4-6 11-9 19-9 10 0 18 4 22 12 5-8 13-12 23-12 16 0 25 10 25 27v42H93V65c0-10-4-15-12-15-9 0-14 6-14 16v38H50V65c0-10-4-15-12-15-10 0-16 7-16 17v37Z"/>
+    <path d="M120 36h17v61l-7 7h-10zM120 13h20v10l-6 5h-14z"/>
+    <path d="M196 13h17v91h-15l-1-8c-5 6-13 10-23 10-20 0-33-14-33-35 0-21 14-36 34-36 9 0 16 3 21 8zm-18 37c-12 0-20 8-20 21s8 20 20 20c12 0 19-8 19-20 0-13-7-21-19-21z"/>
+    <path d="M224 36h17v61l-7 7h-10zM224 13h20v10l-6 5h-14z"/>
+  </g>
+  <g id="headphone-eight">
+    <path id="cable" d="M337 52 C333 61 318 64 301 70 C282 77 272 82 272 93 C272 105 288 113 307 113 C327 113 343 106 343 94 C343 83 331 77 314 70 C300 64 286 60 278 52"
+      fill="none" stroke="#F295BC" stroke-width="8.5" stroke-linecap="round"/>
+    <path id="headband" d="M269 52 L267.8 45.5 C265 24 280 6.5 306.8 6.5 C331.8 6.5 347 21.8 346.5 42.6 L345.5 52"
+      fill="none" stroke="#EB6698" stroke-width="7.1" stroke-linecap="round"/>
+    <path id="band-cushion" d="M282.6 16.1 C290.3 9.9 297.4 7.7 307 7.7 C316.5 7.7 324 9.9 331 15"
+      fill="none" stroke="#EB6698" stroke-width="11.8" stroke-linecap="round"/>
+    <g fill="#F9BDD2">
+      <g transform="rotate(-17 274 49)">
+        <rect fill="#DE608E" x="263.6" y="39" width="7.3" height="21" rx="3.6"/>
+        <rect x="273" y="35.6" width="11.5" height="28" rx="5.4"/>
+      </g>
+      <g transform="rotate(17 341 49)">
+        <rect fill="#DE608E" x="344" y="39" width="7.3" height="21" rx="3.6"/>
+        <rect x="330.4" y="35.6" width="11.5" height="28" rx="5.4"/>
+      </g>
+    </g>
+  </g>
+</svg>

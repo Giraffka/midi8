@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "midi8",
+    "slug": "struny",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "version": "1.0.0",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.struny.midistudio",
+      "requireFullScreen": true
+    },
+    "orientation": "portrait",
+    "android": {
+      "package": "com.struny.midistudio",
+      "permissions": [
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "icon": "./assets/struny.png",
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Микрофон нужен для диктовки описания аккомпанемента.",
+          "recordAudioAndroid": true,
+          "enableBackgroundPlayback": false
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "owner": "giraffka-2",
+    "runtimeVersion": "exposdk:58.0.0",
+    "updates": {
+      "url": "https://u.expo.dev/9ffac29d-2640-4862-b75b-bc06648b1f42"
+    },
+    "extra": {
+      "eas": {
+        "projectId": "9ffac29d-2640-4862-b75b-bc06648b1f42"
+      }
+    }
+  }
+}

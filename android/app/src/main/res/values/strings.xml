@@ -1,0 +1,4 @@
+<resources>
+  <string name="app_name">midi8</string>
+  <string name="expo_runtime_version" translatable="false">exposdk:58.0.0</string>
+</resources>

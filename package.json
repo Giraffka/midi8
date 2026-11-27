@@ -1,0 +1,26 @@
+{
+  "name": "struny-mobile",
+  "version": "1.0.0",
+  "private": true,
+  "main": "expo-entry.js",
+  "scripts": {
+    "start": "expo start --go --port 8084",
+    "android": "expo start --go --android --port 8084",
+    "ios": "expo start --go --ios --port 8084"
+  },
+  "dependencies": {
+    "@expo/vector-icons": "^15.1.1",
+    "expo": "58.0.26",
+    "expo-audio": "~58.0.12",
+    "expo-clipboard": "~58.0.4",
+    "expo-document-picker": "58.0.5",
+    "expo-file-system": "58.0.14",
+    "expo-font": "~58.0.12",
+    "expo-secure-store": "~58.0.3",
+    "expo-sharing": "58.0.23",
+    "expo-updates": "~58.0.22",
+    "react": "19.3.0",
+    "react-native": "0.88.1",
+    "react-native-safe-area-context": "5.11.1"
+  }
+}

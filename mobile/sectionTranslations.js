@@ -1,0 +1,23 @@
+export default {
+  'Части песни':'Song sections',
+  'Время':'Time',
+  'При таком размере в проекте будет больше {max} тактов.':'This time signature would give the project more than {max} bars.',
+  'Размер такта':'Time signature',
+  'Число тактов':'Number of bars',
+  'Ввести размер такта':'Enter a time signature',
+  'Введите размер, например 3/4, 7/8 или 1/5.':'Enter a time signature such as 3/4, 7/8 or 1/5.',
+  'Некорректный музыкальный размер.':'Invalid time signature.',
+  'Введите целое число от 1 до {max}.':'Enter a whole number from 1 to {max}.',
+  'В проекте нет места для ещё одного такта.':'There is no room for another bar in this project.',
+  'Темп и размер проекта для наложения и добавления · {bpm} BPM · {meter}':'Layers and appended parts use the project tempo and meter · {bpm} BPM · {meter}',
+  'Перед тактом':'Before bar',
+  'от 2 до {max}':'2 to {max}',
+  'Для вставки между тактами нужно хотя бы два такта.':'The song needs at least two bars to insert a section between them.',
+  'Вступление':'Intro', 'Куплет':'Verse', 'Припев':'Chorus', 'Бридж':'Bridge', 'Брейкдаун':'Breakdown', 'Концовка':'Outro',
+  'Выберите тип части песни.':'Choose a song section.',
+  'Выберите место для части песни.':'Choose where to insert the song section.',
+  'Выберите длину части в тактах.':'Choose a section length in bars.',
+  'Сначала добавьте в проект ноты.':'Add some notes to the project first.',
+  'Эта часть превысит максимальную длину проекта.':'This section would exceed the maximum project length.',
+  'В проекте недостаточно места для нот новой части.':'This section would exceed the project’s note limit.'
+};
