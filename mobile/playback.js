@@ -1,5 +1,6 @@
 import {createAudioPlaylist,setAudioModeAsync} from 'expo-audio';
 import {File,FileMode,Paths} from 'expo-file-system';
+import {Platform} from 'react-native';
 import {BLOCK,RATE,prepareWave,waveHeader} from './synth';
 
 let current=null,sequence=0;
@@ -55,8 +56,15 @@ function route(session) {
     const audible=session.soloPart?lane.part===session.soloPart:!session.mutedParts.includes(lane.part);
     const gain=audible && !lane.recovering ? session.gain : 0;
     if (lane.player && lane.gain!==gain) {
-      // Use absolute volume only. Expo Android's separate muted setter restores a cached previousVolume.
-      lane.player.volume=gain;
+      if (Platform.OS==='ios') {
+        // AVAudioSession can restore its pre-interruption volume. AVQueuePlayer's
+        // independent isMuted flag keeps the current track selection through that restore.
+        if (lane.gain===null) lane.player.volume=session.gain;
+        lane.player.muted=gain===0;
+      } else {
+        // On Android the muted setter restores a cached previousVolume asynchronously.
+        lane.player.volume=gain;
+      }
       lane.gain=gain;
     }
   }

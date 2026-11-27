@@ -12,7 +12,7 @@ const score=[
   {part:'keys',pitch:67,start:0,duration:1920,velocity:76}
 ];
 
-function device(t,{hot,write}={}) {
+function device(t,{hot,write,os='android'}={}) {
   const files=new Map(),players=[];
   class File {
     constructor(root,name){this.uri=root+'/'+name;}
@@ -26,7 +26,7 @@ function device(t,{hot,write}={}) {
   }
   function createAudioPlaylist({sources}) {
     const player={sources:sources.slice(),isLoaded:false,isBuffering:false,playing:false,
-      currentIndex:0,currentTime:0,volume:1,playbackRate:1,seeks:0,released:false,
+      currentIndex:0,currentTime:0,volume:1,muted:false,playbackRate:1,seeks:0,released:false,
       get trackCount(){return this.sources.length;},
       get currentStatus(){return {currentIndex:this.currentIndex,currentTime:this.currentTime,playing:this.playing,
         isLoaded:this.isLoaded,isBuffering:this.isBuffering,trackCount:this.trackCount};},
@@ -42,7 +42,7 @@ function device(t,{hot,write}={}) {
     players.push(player);return player;
   }
   const api={};
-  const imports={'expo-audio':{createAudioPlaylist,setAudioModeAsync:async()=>{}},
+  const imports={'react-native':{Platform:{OS:os}},'expo-audio':{createAudioPlaylist,setAudioModeAsync:async()=>{}},
     'expo-file-system':{File,FileMode:{WriteOnly:0},Paths:{cache:'cache'}},'./synth':synth};
   new Function('require','exports','module',transformed)(id=>imports[id],api,{hot});
   t.after(()=>api.stopPlayback());
@@ -209,4 +209,22 @@ test('after a system interruption Expo cannot restart stems behind a UI that alr
     assert.equal(p.playing,false);
   }
   assert.equal(pauses,1);assert.ok(api.resumePlayback() && players.every(p=>p.playing));
+});
+
+test('iOS AVQueuePlayer keeps live mute and solo independent of Expo restoring pre-interruption volumes',async t=>{
+  const {api,players}=device(t,{os:'ios'});
+  await api.playArrangement(score,120,{lengthTicks:1920,mutedParts:['keys']});
+  const [bass,keys]=players;
+  players.forEach(p=>p.ready());
+  const audible=()=>players.filter(p=>p.playing && !p.muted && p.volume>0);
+  assert.deepEqual(audible(),[bass]);
+  const volumes=players.map(p=>p.volume);
+  players.forEach(p=>{p.volume*=.5;});
+  api.setPlaybackMuted(['bass']);
+  players.forEach((p,i)=>{p.volume=volumes[i];}); // AudioModule.resumeInterruptedPlayers in duckOthers mode.
+  assert.deepEqual(audible(),[keys]);
+  api.setPlaybackPart('bass');assert.deepEqual(audible(),[bass]);
+  api.setPlaybackPart(null);assert.deepEqual(audible(),[keys]);
+  api.setPlaybackMuted([]);assert.deepEqual(audible(),[bass,keys]);
+  assert.equal(players.length,2);assert.ok(players.every(p=>p.seeks===0));
 });

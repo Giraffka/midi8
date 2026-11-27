@@ -35,6 +35,7 @@ function instrumentDevice() {
     return player;
   }
   const imports={
+    'react-native':{Platform:{OS:'android'}},
     'expo-audio':{createAudioPlaylist,setAudioModeAsync:async()=>work.push('audio.mode')},
     'expo-file-system':{File,FileMode:{WriteOnly:0},Paths:{cache:'test-cache'}},
     './synth':{...synth,prepareWave(...args){
