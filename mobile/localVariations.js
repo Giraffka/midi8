@@ -53,7 +53,7 @@ function chooseVariation(genre,baseDegrees,seed) {
   const random=seed==null ? Math.random : seededRandom(seed);
   const last=seed==null ? previous.get(genre) : null;
   const options={};
-  for (const [field,count] of Object.entries({harmony:3,drums:3,bass:3,keys:3,violin:4,turnaround:3})) {
+  for (const [field,count] of Object.entries({harmony:3,drums:3,bass:3,keys:3,violin:4,turnaround:3,guitar1:5,guitar2:5})) {
     // Draw uniformly from the remaining alternatives, without a retry loop.
     const other=last?.[field];
     const draw=Math.floor(random()*(other==null?count:count-1));
@@ -132,4 +132,70 @@ function voiceChord(plan,bar,index,step,length,tones,scaleTone,put) {
   }
 }
 
-module.exports={chooseVariation,drumPattern,bassPattern,voiceChord};
+// Written as sixteenths: rhythm articulation and attacks, then the lead's entries.
+// Guitar 1 plays the groove, while Guitar 2 has its own breath and contour.
+const guitarPhrases={
+  metal:    ['mute',[0,2,6,8,11,14], [0,5,11]],
+  death:    ['mute',[0,1,4,6,8,12,14], [2,6,11,13]],
+  heavy:    ['mute',[0,2,3,8,10,11], [0,5,10,14]],
+  black:    ['pick',[0,2,4,6,8,10,12,14], [2,8,13]],
+  groove:   ['mute',[0,3,6,9,13], [2,7,12]],
+  ballad:   ['pick',[0,3,6,9,12], [1,7,12]],
+  sludge:   ['ring',[0,5,9,14], [0,7,13]],
+  doom:     ['ring',[0,10], [2,9]],
+  nu:       ['mute',[0,3,8,10,15], [2,6,12]],
+  dnb:      ['chop',[2,7,11], [0,8,13]],
+  prog:     ['pick',[0,3,6,8,11,14], [2,5,9,13]],
+  rock:     ['ring',[0,6,8,14], [0,5,10,14]],
+  funk:     ['chop',[1,3,6,10,13,15], [0,5,9,14]],
+  hiphop:   ['pick',[0,5,10], [2,9,14]],
+  house:    ['chop',[2,6,10,14], [0,5,12]],
+  bossa:    ['pick',[0,3,6,8,11,14], [1,5,10,14]],
+  soul:     ['ring',[0,5,11], [2,7,10,14]],
+  thrash:   ['mute',[0,1,4,7,8,11,14], [2,7,11]],
+  metalcore:['mute',[0,2,5,7,10,14], [1,6,12]]
+};
+const openingVoicings=[[0,4],[0],[4],[0,7],[2,4]];
+const pickedDegrees=[0,4,2,7,4,2];
+const leadOpenings=[0,2,4,2,4];
+
+function writeGuitars(genre,plan,bar,rhythmRoot,leadRoot,interval,violinEntries,enabled,put) {
+  const [feel,strums,lead]=guitarPhrases[genre];
+  if (enabled.has('guitar1')) {
+    for (const [i,step] of strums.entries()) {
+      const space=(strums[i+1]??16)-step;
+      const strong=step%8===0;
+      const gate=feel==='mute'?Math.min(space*.82,strong?2.1:1.15):
+        feel==='chop'?Math.min(space*.64,1.25):space*.9;
+      let degrees;
+      if (i===0) degrees=openingVoicings[plan.guitar1];
+      else if (feel==='pick') degrees=[pickedDegrees[(i+plan.guitar1+bar%2)%pickedDegrees.length]];
+      else if (feel==='mute') degrees=strong?[0,4]:[i%3===0 && bar%2===1 ? 4 : 0];
+      else if (feel==='chop') degrees=i%2 ? [2,4] : [0,4];
+      else degrees=i%2 ? [4,7] : [0,4];
+      // A downstroke rolls over adjacent strings. Both notes release together.
+      degrees.forEach((d,string)=>{
+        const delay=string*(feel==='ring'?.14:.06);
+        put('guitar1',rhythmRoot+interval(d),step+delay,gate-delay,strong?78:67);
+      });
+    }
+  }
+  if (enabled.has('guitar2')) {
+    const contour=bar%2===0 ? [4,2,7] : [2,4,0];
+    for (const [i,entry] of lead.entries()) {
+      const step=entry+(i===0 && plan.guitar2>=3?.5:0);
+      const space=(lead[i+1]??16)-step;
+      const degree=i===0?leadOpenings[plan.guitar2]:contour[(i-1+plan.guitar2)%contour.length];
+      // The two upper voices share the phrase. Let the guitar sing in the
+      // violin's rests and shorten its replies when the bow enters.
+      let gate=space*(i===lead.length-1?.65:.79);
+      for (const [from,to] of violinEntries) {
+        if (to<=step || from>=step+gate) continue;
+        gate=Math.min(gate,from>step?from-step:1.25);
+      }
+      put('guitar2',leadRoot+interval(degree),step,gate,i===0?77:72);
+    }
+  }
+}
+
+module.exports={chooseVariation,drumPattern,bassPattern,voiceChord,writeGuitars};

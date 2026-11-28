@@ -89,7 +89,7 @@ test('triadic leads and keyboard parts respect the chosen scale through all chor
         const active=new Map();
         for (const n of takes.notes.filter(n=>n.part!=='drums').sort((a,b)=>a.start-b.start)) {
           assert(scale.includes((n.pitch-key+12)%12));
-          const voice=n.part==='keys' ? 'key-'+n.pitch : n.part;
+          const voice=n.part==='keys' || n.part==='guitar1' ? n.part+'-'+n.pitch : n.part;
           assert(n.start>=(active.get(voice)??0),voice+' overlapped its previous note');
           active.set(voice,n.start+n.duration);
         }

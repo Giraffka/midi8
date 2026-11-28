@@ -22,7 +22,9 @@ function model(t,meter,dense=false) {
       drums:lane(dense?pattern(36,[36,38,42]):[[36,0,1,88]]),
       keys:lane(dense?pattern(32,[0,2,4]):[[0,steps-1,1,90]]),
       bass:lane(dense?pattern(12,[0]):[[0,0,steps,80]]),
-      violin:lane(dense?pattern(12,[4]):[[4,0,1,85]])};
+      violin:lane(dense?pattern(12,[4]):[[4,0,1,85]]),
+      guitar1:lane(dense?pattern(24,[0,4]):[[0,0,3,88]]),
+      guitar2:lane(dense?pattern(12,[2]):[[2,0,1,93]])};
     return {ok:true,json:async()=>({status:'completed',output:[{type:'message',role:'assistant',
       content:[{type:'output_text',text:JSON.stringify(music)}]}]})};
   });
@@ -39,7 +41,7 @@ test('custom bar counts reach the preview and API, with a bounded source and exa
     assert.ok(body.input.split('\n').includes('Размер — 3/4'));
     assert.match(body.instructions,/Local event starts run from 0 to 11/);
     assert.equal(body.text.format.schema.properties.keys.properties.order.maxItems,sourceBars);
-    if (bars>16) assert.ok(body.max_output_tokens<=3000);
+    if (bars>16) assert.ok(body.max_output_tokens<=4000);
     assert.equal(phrase.lengthTicks,sourceBars*1440);
     assert.equal(phrase.notes.find(n=>n.part==='keys').start,1320);
     const out=bars===sourceBars?phrase:repeatPhrase(phrase,sourceBars,null,null,bars);
@@ -86,7 +88,7 @@ test('an exceptionally dense 1024-bar loop stays playable with all instruments a
   assert.equal(new Set(out.notes.map(n=>n.id)).size,out.notes.length);
   const bar=i=>out.notes.filter(n=>Math.floor(n.start/1440)===i).map(n=>[n.part,n.pitch,n.start%1440,n.duration,n.velocity]);
   const first=bar(0);
-  assert.equal(new Set(first.map(n=>n[0])).size,4);
+  assert.equal(new Set(first.map(n=>n[0])).size,6);
   assert.deepEqual(bar(1),first);
   assert.deepEqual(bar(MAX_BARS-1),first);
   assert.ok(out.notes.every(n=>n.start+n.duration<=out.lengthTicks));

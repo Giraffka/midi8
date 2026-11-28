@@ -92,6 +92,15 @@ function harness() {
   return {events,contexts,audioSession,timers,command,start,advance,feed,ofType};
 }
 
+test('the iOS mixer reserves headroom for five and six stems while preserving smaller mixes',()=>{
+  const ids=['drums','keys','bass','violin','guitar1','guitar2'];
+  for (const [count,gain] of [[1,1],[2,.8],[3,.8],[4,.8],[5,.65],[6,.65]]) {
+    const h=harness();
+    h.start({parts:ids.slice(0,count)});
+    assert.deepEqual(h.contexts[0].gains.map(node=>node.gain.value),Array(count).fill(gain));
+  }
+});
+
 test('rapid live switches and solo only change downstream gain on continuously scheduled PCM',()=>{
   const h=harness();
   assert.deepEqual(h.events,[{type:'ready'}]);

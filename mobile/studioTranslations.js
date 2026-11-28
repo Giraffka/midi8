@@ -57,6 +57,8 @@ export default {
   'Клавиши': 'Keys',
   'Бас': 'Bass',
   'Скрипка': 'Violin',
+  'Гитара 1': 'Guitar 1',
+  'Гитара 2': 'Guitar 2',
   'Продолжительность': 'Duration',
   'Длительность': 'Duration',
   'Такты': 'Bars',

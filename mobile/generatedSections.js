@@ -71,7 +71,7 @@ function performSection(section,notes,assignId,barTicks,beatTicks) {
   const answers=new Map();
   if (section.type==='bridge') {
     for (const n of notes) {
-      if (n.part!=='keys' && n.part!=='violin') continue;
+      if (n.part!=='keys' && n.part!=='violin' && n.part!=='guitar2') continue;
       if (!answers.has(n.part)) answers.set(n.part,new Map());
       const lane=answers.get(n.part);
       lane.set(n.start,Math.min(lane.get(n.start)??beatTicks/4,Math.floor(n.duration/4)));

@@ -49,6 +49,17 @@ function device(t,{hot,write,os='android'}={}) {
   return {api,players,files};
 }
 
+test('native playlists reserve headroom for five and six stems while preserving smaller mixes',async t=>{
+  const parts=['drums','keys','bass','violin','guitar1','guitar2'];
+  const notes=parts.map(part=>({part,pitch:48,start:0,duration:12,velocity:96}));
+  for (const [count,gain] of [[1,1],[2,.8],[3,.8],[4,.8],[5,.65],[6,.65]]) {
+    const {api,players}=device(t);
+    await api.playArrangement(notes.slice(0,count),120,{lengthTicks:24});
+    assert.deepEqual(players.map(p=>p.volume),Array(count).fill(gain));
+    api.stopPlayback();
+  }
+});
+
 test('all streams prime together; live solo uses the pre-rendered PCM of the selected track at its current native time',async t=>{
   const {api,players,files}=device(t),progress=[];
   await api.playArrangement(score,120,{lengthTicks:1920,onProgress:v=>progress.push(v)});

@@ -349,8 +349,9 @@ export async function playArrangement(notes,bpm,{onProgress,onEnd,onPause,onMixE
       endedIndex:-1,finished:false,seeking:false,recovering:false,recoverySince:0,alignment:0,lastCorrection:0,seekLead:0};
   });
   const wave=lanes[0].wave;
+  const gain=lanes.length>=5 ? 0.65 : lanes.length>1 ? 0.8 : 1;
   const session={prefix:'struny-stems-'+Date.now()+'-'+(++sequence),lanes,clock:lanes[0],wave,frame:0,tick:wave.startTick,
-    soloPart,mutedParts:[...new Set(mutedParts)],gain:lanes.length>1 ? 0.8 : 1,onProgress,onEnd,onPause,onMixError,
+    soloPart,mutedParts:[...new Set(mutedParts)],gain,onProgress,onEnd,onPause,onMixError,
     chunks:[],discarded:0,rendered:0,rendering:false,started:false,paused:false,timer:null,lastYield:Date.now(),lastAdvance:Date.now()};
   current=session;
   if (!wave.frames) {finish(session);return;}

@@ -39,8 +39,8 @@ function violinWave(pitch, frequency) {
   return wave;
 }
 
-function makeBowNoise() {
-  // Short, repeatable friction at bow contact, band-shaped by two one-pole filters.
+function makeContactNoise() {
+  // Repeatable pick and bow contact noise, band-shaped by two one-pole filters.
   let seed = 8321, fast = 0, slow = 0;
   return Float32Array.from({length:TABLE_SIZE},()=>{
     seed = (Math.imul(seed,1664525)+1013904223)>>>0;
@@ -50,7 +50,64 @@ function makeBowNoise() {
     return fast-slow;
   });
 }
-const bowNoise = makeBowNoise();
+const contactNoise = makeContactNoise();
+
+const guitarWaves = {guitar1:new Map(), guitar2:new Map()};
+
+function guitarWave(part, pitch, frequency) {
+  const cache = guitarWaves[part];
+  if (cache.has(pitch)) return cache.get(pitch);
+  const lead = part === 'guitar2';
+  const body = new Float32Array(TABLE_SIZE);
+  const pick = new Float32Array(TABLE_SIZE);
+  const count = Math.min(48,Math.floor(RATE*0.48/frequency));
+  for (let harmonic=1;harmonic<=count;harmonic++) {
+    const hz = harmonic*frequency;
+    // Plucking and pickup positions shape the clean string. The overdriven amp
+    // adds odd harmonics, with a midrange lift and a guitar cabinet's treble roll-off.
+    const pickup = Math.sin(harmonic*(lead ? 0.53 : 0.28));
+    const pluck = Math.sin(harmonic*(lead ? 0.37 : 0.51));
+    const string = pluck*pickup/(harmonic**1.85);
+    const drive = lead ? (harmonic%2 ? 0.19 : 0.045)/harmonic : 0;
+    const mids = lead ? 1+0.65/(1+((hz-1450)/720)**2) : 1;
+    const cabinet = mids/(1+(hz/(lead ? 3100 : 4600))**4);
+    const warm = (string+drive)*cabinet;
+    const bright = warm*(1+(lead ? 0.55 : 1.65)*hz/(hz+1200));
+    for (let i=0;i<TABLE_SIZE;i++) {
+      const partial = sine[(i*harmonic)&tableMask];
+      body[i]+=warm*partial;
+      pick[i]+=bright*partial;
+    }
+  }
+  let peak = 0.001;
+  for (let i=0;i<TABLE_SIZE;i++) peak=Math.max(peak,Math.abs(body[i]));
+  for (let i=0;i<TABLE_SIZE;i++) {
+    pick[i]=(pick[i]-body[i])/peak;
+    body[i]/=peak;
+  }
+  const wave = {body,pick};
+  cache.set(pitch,wave);
+  return wave;
+}
+
+function guitarVoice(note, start, hold, level) {
+  const lead = note.part==='guitar2';
+  const frequency = 440*2**((note.pitch-69)/12);
+  const velocity = note.velocity/127;
+  // Short rhythm notes have a palm-muted decay. Sustained chords can ring out.
+  const ring = Math.min(1,hold/(0.35*RATE));
+  const release = Math.round(RATE*(lead ? 0.07+0.09*ring : 0.023+0.04*ring));
+  const vibratoHz = 5.15+0.2*Math.sin(note.pitch);
+  return {
+    start,end:start+hold+release,hold,release,level:level*(lead ? 0.32 : 0.29),
+    guitar:guitarWave(note.part,note.pitch,frequency),increment:frequency*TABLE_SIZE/RATE,
+    attack:RATE*(lead ? 0.008 : 0.0025),pickStrength:0.4+0.6*velocity,
+    pickDecay:lead ? 19 : 36,bodyDecay:lead ? 2.1 : 11-6*ring,
+    sustain:lead ? 0.69 : 0.16+0.18*ring,noiseOffset:note.pitch*53,
+    vibratoIncrement:vibratoHz*TABLE_SIZE/RATE,
+    vibratoDepth:lead ? TABLE_SIZE*frequency*(2**(15/1200)-1)/(TAU*vibratoHz) : 0
+  };
+}
 
 function drumSample(pitch) {
   if (drumCache.has(pitch)) return drumCache.get(pitch);
@@ -100,6 +157,7 @@ function voiceFor(note, framesPerTick) {
     return {start, end:start+sample.length, level, sample, pitch:note.pitch};
   }
   const hold = Math.max(1, Math.round(note.duration * framesPerTick));
+  if (note.part==='guitar1' || note.part==='guitar2') return guitarVoice(note,start,hold,level);
   if (note.part==='violin') {
     const frequency = 440*2**((note.pitch-69)/12);
     const vibratoHz = 5.35 + 0.18*Math.sin(note.pitch);
@@ -133,6 +191,28 @@ function mixVoice(buffer, firstFrame, voice) {
     }
     return;
   }
+  if (voice.guitar) {
+    const bodyStep = Math.exp(-voice.bodyDecay/RATE), pickStep = Math.exp(-voice.pickDecay/RATE);
+    let body = Math.exp(-voice.bodyDecay*age/RATE);
+    let pick = voice.pickStrength*Math.exp(-voice.pickDecay*age/RATE);
+    for (let i=from;i<until;i++,age++) {
+      let phase = age*voice.increment;
+      if (voice.vibratoDepth && age>0.15*RATE) {
+        const depth = Math.min(1,(age-0.15*RATE)/(0.24*RATE))*voice.vibratoDepth;
+        phase+=depth*sine[Math.floor(age*voice.vibratoIncrement)&tableMask];
+      }
+      const index = Math.floor(phase)&tableMask;
+      const contact = Math.max(0,1-age/(0.012*RATE));
+      const noise = contact*0.085*contactNoise[(age+voice.noiseOffset)&tableMask];
+      const tone = voice.guitar.body[index]+pick*(voice.guitar.pick[index]+noise);
+      const attack = Math.min(1,Math.min(age,voice.hold)/voice.attack);
+      const release = Math.min(1,(voice.hold+voice.release-age)/voice.release);
+      buffer[i]+=voice.level*attack*release*release*(voice.sustain+(1-voice.sustain)*body)*tone;
+      pick*=pickStep;
+      body*=bodyStep;
+    }
+    return;
+  }
   if (voice.violin) {
     for (let i=from;i<until;i++,age++) {
       const contact = Math.min(1,Math.min(age,voice.hold)/voice.attack);
@@ -143,7 +223,7 @@ function mixVoice(buffer, firstFrame, voice) {
       // Absolute age keeps pitch, bow contact and vibrato phase continuous across seeks.
       const phase = age*voice.increment+vibrato*voice.vibratoPhaseDepth;
       const tone = voice.violin[Math.floor(phase)&tableMask];
-      const friction = Math.max(0,1-age/(0.072*RATE))*bowNoise[(age+voice.noiseOffset)&tableMask];
+      const friction = Math.max(0,1-age/(0.072*RATE))*contactNoise[(age+voice.noiseOffset)&tableMask];
       buffer[i]+=voice.level*attack*release*release*(tone*(1+0.025*vibrato)+0.16*friction);
     }
     return;

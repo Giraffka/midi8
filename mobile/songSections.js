@@ -40,7 +40,7 @@ function readMotif(project,sourceEnd,markers,barTicks) {
     attacks.get(at).push(note);
   }
   const bars=[...barsUsed].sort((a,b)=>a-b).slice(0,4);
-  const parts=['keys','bass','drums','violin'].filter(part=>lanes.has(part));
+  const parts=['keys','bass','drums','violin','guitar1','guitar2'].filter(part=>lanes.has(part));
   const motifs=new Map();
   for (const part of parts) {
     const lane=lanes.get(part);
@@ -101,7 +101,7 @@ function cadenceBar(project,motif) {
   // Imported projects may carry a placeholder key. Their own opening voicing
   // makes a better final chord than guessing a tonic from project metadata.
   if (project.genre==='imported') return 0;
-  const anchor=['bass','keys','violin'].find(part=>motif.motifs.has(part));
+  const anchor=['bass','guitar1','keys','guitar2','violin'].find(part=>motif.motifs.has(part));
   if (!anchor) return 0;
   const found=motif.motifs.get(anchor).findIndex(groups=>groups[0].notes.some(note=>note.pitch%12===project.key));
   return Math.max(0,found);

@@ -1,5 +1,5 @@
 const {SECTION_TYPES,midiMarkers,readMarker,sectionsFromMarkers}=require('./sectionMarkers');
-const {chooseVariation,drumPattern,bassPattern,voiceChord}=require('./localVariations');
+const {chooseVariation,drumPattern,bassPattern,voiceChord,writeGuitars}=require('./localVariations');
 const {PPQ,MAX_BARS,MAX_TICKS,normalizeTimeSignature,isValidTimeSignature,
   ticksPerBeat,ticksPerBar,maxProjectTicks}=require('./meter');
 const BAR_TICKS = PPQ * 4;
@@ -11,7 +11,9 @@ const PARTS = [
   {id:'drums', label:'Ударные', channel:9, midiName:'Drums'},
   {id:'keys', label:'Клавиши', channel:0, midiName:'Keys', program:0},
   {id:'bass', label:'Бас', channel:1, midiName:'Bass', program:33},
-  {id:'violin', label:'Скрипка', channel:2, midiName:'Violin', program:VIOLIN_PROGRAM}
+  {id:'violin', label:'Скрипка', channel:2, midiName:'Violin', program:VIOLIN_PROGRAM},
+  {id:'guitar1', label:'Гитара 1', channel:3, midiName:'Guitar 1', program:27},
+  {id:'guitar2', label:'Гитара 2', channel:4, midiName:'Guitar 2', program:29}
 ];
 
 function selectedParts(instruments) {
@@ -470,7 +472,16 @@ function generateProfile(genre,key,mode,barCount,offset,lengthTicks,enabled,seed
         put('bass',bassRoot+resolveTone(tone),step,length,step%4===0?93:82);
       }
     }
-    if (enabled.has('violin')) writeViolin(genre,key,scale,degree,bar,plan.violin,upperVoice);
+    const violinEntries=[];
+    if (enabled.has('violin') || enabled.has('guitar2')) {
+      writeViolin(genre,key,scale,degree,bar,plan.violin,(pitch,step,length,velocity)=>{
+        violinEntries.push([step,step+length]);
+        upperVoice(pitch,step,length,velocity);
+      });
+    }
+    if (enabled.has('guitar1') || enabled.has('guitar2')) {
+      writeGuitars(genre,plan,bar,bassRoot+12,60+rootClass,interval,violinEntries,enabled,put);
+    }
     if (turnaround) {
       playingPickup=true;
       const target=plan.degrees[(last?firstBar:bar+1)%plan.degrees.length];
@@ -483,6 +494,8 @@ function generateProfile(genre,key,mode,barCount,offset,lengthTicks,enabled,seed
         put('keys',60+targetClass,14,1.8,70);
         put('keys',60+targetClass+fifth,14,1.8,67);
         upperVoice(targetClass+third,14,1.8,73);
+        put('guitar1',targetBass+12,14,1.3,76);
+        put('guitar2',60+targetClass+fifth,15,.75,70);
       } else {
         const leading=(scale[(target+6)%7]-scale[target]+12)%12-12;
         put('bass',bassRoot,12,1.8,91);
@@ -491,6 +504,8 @@ function generateProfile(genre,key,mode,barCount,offset,lengthTicks,enabled,seed
         put('keys',keysRoot+12,12,2.5,68);
         const replyTone=violinPitch%12===(rootClass+harmony.fifth)%12 ? harmony.third : harmony.fifth;
         upperVoice(rootClass+replyTone,13,1.5,71);
+        put('guitar1',bassRoot+12+harmony.fifth,12,1.75,73);
+        put('guitar2',60+targetClass,15,.85,71);
       }
     }
     if (!standard) writeMetricBar(source,metricBeats(meter,writtenBar),beatTicks,at,end,notes,barCount===1);
@@ -795,21 +810,54 @@ function programAtNoteOn(changes,note) {
 
 function suggestMidiPart(channel,program,trackName,instrumentName) {
   if (channel===10) return 'drums';
-  if (program!==null) {
+  const gmGuitar=program!==null && program>=24 && program<=31;
+  if (program!==null && !gmGuitar) {
     if (program<=7) return 'keys';
     if (program>=32 && program<=39) return 'bass';
     return program===VIOLIN_PROGRAM?'violin':null;
   }
-  const words=[trackName,instrumentName].filter(Boolean).join(' ').toLowerCase()
-    .replace(/[^a-zа-яё]+/g,' ').replace(/\b(?:bass drum|drum kit|kick drum)\b/g,' drums ')
-    .replace(/бас барабан[а-яё]*/g,' барабан ').trim().split(/ +/);
+  const name=[trackName,instrumentName].filter(Boolean).join(' ').toLowerCase()
+    .replace(/[^a-zа-яё0-9]+/g,' ').replace(/(guitar|gtr|гитара)([12])(?= |$)/g,'$1 $2')
+    .replace(/\b(?:bass drum|drum kit|kick drum)\b/g,' drums ').replace(/бас барабан[а-яё]*/g,' барабан ')
+    .replace(/\bbass (?:guitar|gtr)\b|бас(?:овая)? гитара/g,' bass ');
+  const words=name.trim().split(/ +/);
+  const guitarName=words.some(word=>/^(?:guitars?|gtr|(?:электро)?гитар[а-яё]*)$/.test(word));
   const matches=[
     ['drums',/^(?:drums?|drumkit|perc(?:ussion)?|kick|snare|барабан[а-яё]*|ударн[а-яё]*|перкусси[а-яё]*)$/],
     ['keys',/^(?:pianos?|pianoforte|keys|keyboards?|rhodes|wurlitzer|фортепиано|пианино|роял[а-яё]*|клавиш[а-яё]*)$/],
     ['bass',/^(?:bass|basses|контрабас[а-яё]*|бас(?:ы|а|овая|овые|овый)?)$/],
     ['violin',/^(?:violins?|fiddle|скрипк[а-яё]*|скрипичн[а-яё]*)$/]
   ].filter(([,pattern])=>words.some(word=>pattern.test(word)));
-  return matches.length===1?matches[0][0]:null;
+  if (gmGuitar || (guitarName && !matches.length)) {
+    const numbered=/(?:^| )(?:guitar|gtr|гитара) ([12])(?: |$)/.exec(name);
+    if (numbered) return 'guitar'+numbered[1];
+    const rhythm=words.some(word=>/^(?:rhythm|ритм[а-яё]*)$/.test(word));
+    const lead=words.some(word=>/^(?:lead|solo|соло|солирующ[а-яё]*)$/.test(word));
+    if (rhythm!==lead) return rhythm?'guitar1':'guitar2';
+    return 'guitar';
+  }
+  return !guitarName && matches.length===1?matches[0][0]:null;
+}
+
+function assignGuitarSlots(sources) {
+  const used=new Set(), groups=new Map();
+  // Keep separate guitar performances on separate tracks where possible.
+  // A program change on an existing track/channel preserves its assignment.
+  for (const source of sources) {
+    if (source.suggestedPart!=='guitar1' && source.suggestedPart!=='guitar2') continue;
+    used.add(source.suggestedPart);
+    groups.set(source.trackNumber+'/'+source.channel,source.suggestedPart);
+  }
+  for (const source of sources) {
+    if (source.suggestedPart!=='guitar') continue;
+    const group=source.trackNumber+'/'+source.channel;
+    const preferred=source.program>=29 && source.program<=31?'guitar2':'guitar1';
+    const other=preferred==='guitar1'?'guitar2':'guitar1';
+    const slot=groups.get(group) ?? (used.has(preferred) && !used.has(other)?other:preferred);
+    source.suggestedPart=slot;
+    groups.set(group,slot);
+    used.add(slot);
+  }
 }
 
 function midiText(view,pos,length) {
@@ -961,6 +1009,7 @@ function inspectMidi(input) {
   });
   const sources=Array.from(byId.values()).sort((a,b)=>a.trackNumber-b.trackNumber || a.channel-b.channel ||
     (a.program??-1)-(b.program??-1));
+  assignGuitarSlots(sources);
   const sections=sectionsFromMarkers(markers,lengthTicks);
   return {sources,noteEvents,bpm:clamp(bpm,4,999),lengthTicks,tempoChanges,
     ...(meter.numerator!==4 || meter.denominator!==4 ? {timeSignature:meter}:{}),
@@ -994,11 +1043,11 @@ function decodeMidi(input) {
 }
 
 // A sixteenth-note kick run plus ride and snare exceeds 24 drum hits in one bar.
-const phraseEventsPerBar = {drums:40,keys:32,bass:24,violin:24};
+const phraseEventsPerBar = {drums:40,keys:32,bass:24,violin:24,guitar1:36,guitar2:24};
 const ARRANGEMENT_MODEL = {id:'gpt-6.2-sol', label:'GPT-6.2 Sol'};
 
-const degreeRanges = {bass:[-7,10],keys:[-14,14],violin:[-9,7]};
-const phraseTonics = {bass:36,keys:60,violin:72};
+const degreeRanges = {bass:[-7,10],keys:[-14,14],violin:[-9,7],guitar1:[-4,14],guitar2:[-7,14]};
+const phraseTonics = {bass:36,keys:60,violin:72,guitar1:48,guitar2:60};
 const maxLengthSteps = 256;
 
 function phraseSchema(bars,locked={},parts=PARTS) {
@@ -1205,7 +1254,9 @@ function compositionInstructions(bars,settings,longForm,parts,timed,hasSections,
     drums:'Drums use [GM pitch 35..81, start, length, velocity]. Establish the pulse and answer the motif with accents.',
     bass:'Bass degree 0 is MIDI 36+key. Use degrees -7..10; keep the line monophonic and connect its attacks to the groove.',
     keys:'Keys degree 0 is MIDI 60+key. Use degrees -14..14; voice contrasting chords or broken figures with clear voice leading.',
-    violin:'Violin degree 0 is MIDI 72+key. Use degrees -9..7; write a singable upper countermelody with bow-length phrases, rests, varied articulation and a closing answer. Normally write one line. Reserve double stops for an explicit request.'
+    violin:'Violin degree 0 is MIDI 72+key. Use degrees -9..7; write a singable upper countermelody with bow-length phrases, rests, varied articulation and a closing answer. Normally write one line. Reserve double stops for an explicit request.',
+    guitar1:'Guitar 1 is the rhythm guitar. Degree 0 is MIDI 48+key. Use degrees -4..14; voice playable chord grips, riffs, muted accents or arpeggios suited to the style. Let this guitar carry the pulse when it plays alone.',
+    guitar2:'Guitar 2 is the lead guitar. Degree 0 is MIDI 60+key. Use degrees -7..14; develop a melodic hook with rests, passing tones and answering phrases. When both guitars play, place the lead against the rhythm guitar and give each its own line.'
   };
   const bandGuide=profile && ['drums','keys','bass'].every(id=>ids.includes(id));
   return [
@@ -1252,7 +1303,7 @@ async function requestArrangement({apiKey,prompt,genre,key,mode,bpm,promptParame
     store:false,
     instructions:compositionInstructions(sourceBars,settings,longForm,parts,durationSeconds!=null,sectionTypes?.length>0,meter),
     input:formatArrangementPrompt(prompt,settings,bars,durationMinutes,instruments,durationSeconds,sectionTypes,meter),
-    max_output_tokens:Math.min(8192,512+(longForm?4:sourceBars)*512),
+    max_output_tokens:Math.min(8192,512+(longForm?4:sourceBars)*(512+128*Math.max(0,parts.length-4))),
     text:{format:{type:'json_schema',name:'accompaniment_phrase',strict:true,schema}}
   };
   if (signal?.aborted) throw Error('Генерация отменена.');

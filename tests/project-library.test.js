@@ -44,6 +44,17 @@ function storage(t, androidVersion=35) {
 const project={genre:'metal',key:0,mode:'minor',bpm:111,lengthTicks:1920,bars:1,
   notes:[{id:42,part:'violin',pitch:72,start:30,duration:420,velocity:91}]};
 
+test('both guitar tracks survive a library save and can be added to an older project',async t=>{
+  const {api}=storage(t);
+  const old=await api.saveProjectSnapshot({name:'До гитар',project});
+  const loaded=await api.loadProjectSnapshot(old.id);
+  const guitars=['guitar1','guitar2'].map((part,i)=>({id:50+i,part,pitch:52,start:0,duration:240,velocity:80+i}));
+  const revised={...loaded,notes:[...loaded.notes,...guitars]};
+  const entry=await api.saveProjectSnapshot({name:'С гитарами',project:revised});
+  assert.deepEqual(await api.loadProjectSnapshot(entry.id),revised);
+  assert.deepEqual(await api.loadProjectSnapshot(old.id),project);
+});
+
 test('song sections keep their exact positions in a saved project',async t=>{
   const {api}=storage(t);
   const marked={...project,sections:[{type:'verse',label:'Куплет',start:480,lengthTicks:960}]};

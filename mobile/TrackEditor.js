@@ -44,6 +44,8 @@ function mostUsedRange(trackNotes, part, rows) {
   if (part==='drums') return 0;
   if (!trackNotes.length) {
     if (part==='violin') return ALL_PITCHES.indexOf(VIOLIN_LOW_G+rows-1);
+    if (part==='guitar1') return ALL_PITCHES.indexOf(40+rows-1);
+    if (part==='guitar2') return ALL_PITCHES.indexOf(60+rows-1);
     return ALL_PITCHES.indexOf(part==='bass' ? 43 : 67);
   }
   const counts = new Array(128).fill(0);

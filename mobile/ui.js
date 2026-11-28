@@ -4,6 +4,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useLanguage} from './language';
 import {HeadingText} from './headingFonts';
+import {PARTS} from './engine';
 
 export const C = {
   bg: '#271938', panel: '#312141', raised: '#3f2d51', border: '#69557e', fieldBorder: '#9985aa',
@@ -11,14 +12,17 @@ export const C = {
   action: '#d23d83', actionInk: '#09040d', actionText: '#f5adce',
   accentPanel: '#3f2d82', lilac: '#7c5e9b', rose: '#e08bb4', violet: '#bd9fdd', mist: '#99a7aa', dustyRose: '#cd9ca4'
 };
-export const tracks = [
-  {id:'drums',label:'Ударные',icon:'radio-button-on-outline',color:C.rose},
-  {id:'keys',label:'Клавиши',icon:'musical-notes-outline',color:C.violet},
-  {id:'bass',label:'Бас',icon:'pulse-outline',color:C.mist},
-  {id:'violin',label:'Скрипка',icon:'violin',color:C.dustyRose}
-];
+const trackStyles = {
+  drums:{icon:'radio-button-on-outline',color:C.rose},
+  keys:{icon:'musical-notes-outline',color:C.violet},
+  bass:{icon:'pulse-outline',color:C.mist},
+  violin:{icon:'violin',color:C.dustyRose},
+  guitar1:{icon:'guitar-electric',color:'#d5ae96'},
+  guitar2:{icon:'guitar-electric',color:'#a4abd6'}
+};
+export const tracks = PARTS.map(({id,label})=>({id,label,...trackStyles[id]}));
 export function Icon({name,size=22,color=C.white}) {
-  if (name==='violin') return <MaterialCommunityIcons name="violin" size={size} color={color}/>;
+  if (name==='violin' || name==='guitar-electric') return <MaterialCommunityIcons name={name} size={size} color={color}/>;
   return <Ionicons name={name} size={size} color={color}/>;
 }
 export function Action({label,icon,onPress,disabled,primary=false,compact=false}) {

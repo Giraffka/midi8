@@ -12,7 +12,9 @@ function mockComposition(t, keyboardOrder = [0]) {
     drums: {patterns: [[]], order},
     bass: {patterns: [[[0, 0, 16, 84]]], order},
     keys: {patterns: keyboardPatterns.slice(0, Math.max(...keyboardOrder) + 1), order: keyboardOrder},
-    violin: {patterns: [[[4, 8, 4, 77]]], order}
+    violin: {patterns: [[[4, 8, 4, 77]]], order},
+    guitar1: {patterns: [[[0,0,3,89],[4,0,3,83]]], order},
+    guitar2: {patterns: [[[4,4,2,97,1]]], order}
   };
   const content = [{type: 'output_text', text: JSON.stringify(music)}];
   const fetch = t.mock.method(globalThis, 'fetch', async () => ({
@@ -32,7 +34,7 @@ test('automatic parameters follow the description even when a previous project h
   assert.ok(sent().input.includes(request.prompt));
   assert.doesNotMatch(sent().input, /Жанр —|Тоника —|Лад —|Темп —/);
   assert.deepEqual({genre, key, mode, bpm}, {genre: 'ballad', key: 9, mode: 'minor', bpm: 91});
-  assert.deepEqual(Object.fromEntries(notes.map(n => [n.part, n.pitch])), {keys: 72, bass: 45, violin: 88});
+  assert.deepEqual(Object.fromEntries(notes.map(n => [n.part, n.pitch])), {keys: 72, bass: 45, violin: 88,guitar1:64,guitar2:77});
 });
 
 test('manual C major and tempo reach the request, the rendered pitches and the MIDI export', async t => {
@@ -48,7 +50,8 @@ test('manual C major and tempo reach the request, the rendered pitches and the M
   assert.equal(midi.lengthTicks, BAR_TICKS);
   const expected = {
     keys: [64, 0, BAR_TICKS, 70], bass: [36, 0, BAR_TICKS, 84],
-    violin: [79, BAR_TICKS / 2, BAR_TICKS / 4, 77]
+    violin: [79, BAR_TICKS / 2, BAR_TICKS / 4, 77],
+    guitar1:[55,0,360,83],guitar2:[68,480,240,97]
   };
   for (const trackNotes of [notes, midi.notes]) {
     assert.deepEqual(Object.fromEntries(trackNotes.map(n => [n.part, [n.pitch, n.start, n.duration, n.velocity]])), expected);
@@ -66,6 +69,25 @@ test('selected instruments control the displayed prompt, the schema and the deco
   assert.deepEqual(notes.map(n => n.part), ['keys', 'violin']);
   const {notes: solo} = await requestArrangement({...request, instruments: ['violin']});
   assert.deepEqual(solo.map(n => n.part), ['violin']);
+});
+
+test('GPT can write each guitar alone or both together as a rhythm chord and an independent lead',async t=>{
+  const sent=mockComposition(t);
+  for (const instruments of [['guitar2'],['guitar1'],['guitar1','guitar2']]) {
+    const phrase=await requestArrangement({...request,instruments,promptParameters:{key:0,mode:'major'}});
+    const body=sent();
+    assert.deepEqual(body.text.format.schema.required,['genre','key','mode','bpm',...instruments]);
+    assert.deepEqual([...new Set(phrase.notes.map(n=>n.part))],instruments);
+    assert.ok(body.input.includes('Инструменты — '+instruments.map(id=>id==='guitar1'?'Гитара 1':'Гитара 2').join(', ')));
+    if (instruments.includes('guitar1')) {
+      assert.match(body.instructions,/Guitar 1 is the rhythm guitar/);
+      assert.deepEqual(phrase.notes.filter(n=>n.part==='guitar1').map(n=>[n.pitch,n.start]),[[48,0],[55,0]]);
+    }
+    if (instruments.includes('guitar2')) {
+      assert.match(body.instructions,/Guitar 2 is the lead guitar/);
+      assert.deepEqual(phrase.notes.filter(n=>n.part==='guitar2').map(n=>[n.pitch,n.start]),[[68,480]]);
+    }
+  }
 });
 
 test('selected song sections keep the same order and proportions in the preview and timed GPT request', async t => {

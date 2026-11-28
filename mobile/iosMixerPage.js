@@ -178,8 +178,9 @@ export const IOS_MIXER_HTML = String.raw`<!doctype html>
     const Context = window.AudioContext || window.webkitAudioContext;
     if (!Context) throw Error('Аудиомикшер недоступен.');
     const context = new Context({latencyHint: 'interactive'});
+    const gain = parts.length >= 5 ? 0.65 : parts.length > 1 ? 0.8 : 1;
     const s = {id: sessionId, context, rate: sampleRate, total: totalFrames, chunks: [],
-      lanes: new Map(), gain: parts.length > 1 ? 0.8 : 1, requested: null, received: 0,
+      lanes: new Map(), gain, requested: null, received: 0,
       frame: 0, originTime: null, originFrame: 0, scheduledThrough: 0, transition: 0,
       suspending: null, announced: false, lastReport: -1, intent: false, mixRevision: -1};
     active = s;

@@ -62,6 +62,42 @@ function nameEvent(type,name) {
   return [0,255,type,bytes.length,...bytes];
 }
 
+test('two Guitar tracks survive Cubase-style renaming or removal of both SMF track titles',()=>{
+  const first=makeNote('guitar1',55,0,960,79),second=makeNote('guitar2',55,120,360,113);
+  const bytes=Buffer.from(encodeMidi([first,second],91,BAR_TICKS));
+  assert.equal(bytes.readUInt16BE(10),3);
+  let offset=14+8+bytes.readUInt32BE(18);
+  for (const [part,channel,program] of [['Guitar 1',3,27],['Guitar 2',4,29]]) {
+    const track=offset+8;
+    assert.equal(bytes.toString('ascii',track+4,track+4+part.length),part);
+    assert.deepEqual([...bytes.subarray(track+4+part.length,track+7+part.length)],[0,0xc0+channel,program]);
+    bytes[track+2]=1; // Change track-name meta to an ordinary text event.
+    offset+=8+bytes.readUInt32BE(offset+4);
+  }
+  const inspected=inspectMidi(bytes);
+  assert.deepEqual(inspected.sources.map(s=>[s.trackName,s.channel,s.program,s.suggestedPart]),[
+    [null,4,27,'guitar1'],[null,5,29,'guitar2']
+  ]);
+  const result=decodeMidi(bytes);
+  assert.deepEqual(result.notes.map(({id,...note})=>note),[first,second].map(({id,...note})=>note));
+  assert.equal(result.bpm,91);assert.equal(result.lengthTicks,BAR_TICKS);
+  const [a,b]=inspected.sources;
+  assert.deepEqual(materializeMidi(inspected,{[a.id]:'guitar2',[b.id]:'guitar1'}).notes.map(n=>n.part),['guitar2','guitar1']);
+});
+
+test('external guitar names, identical GM patches and manual mappings preserve independent performances',()=>{
+  const voice=(channel,program,name)=>[...(name?nameEvent(3,name):[]),
+    ...(program==null?[]:[0,0xc0+channel,program]),0,0x90+channel,60,90,8,0x80+channel,60,0];
+  const paired=inspectMidi(midiWithTracks(voice(7,25),voice(8,25)));
+  assert.deepEqual(paired.sources.map(s=>s.suggestedPart),['guitar1','guitar2']);
+  const roles=inspectMidi(midiWithTracks(
+    voice(0,30,'Ритм-гитара'),voice(1,24,'Lead Guitar'),voice(2,null,'Бас-гитара'),
+    voice(3,null,'Гитара № 2'),voice(4,null,'Gtr1'),voice(5,null,'Guitar + Violin'),
+    voice(6,33,'Guitar 1'),voice(9,27,'Guitar 1')
+  ));
+  assert.deepEqual(roles.sources.map(s=>s.suggestedPart),['guitar1','guitar2','bass','guitar2','guitar1',null,'bass','drums']);
+});
+
 test('format 0 groups note onsets by channel and active program, including overlaps and running status', () => {
   const inspected=inspectMidi(midiWithTracks([
     ...nameEvent(3,'My Song'),
@@ -98,14 +134,14 @@ test('format 1 keeps distinct tracks, combines track and instrument names and ke
     [...nameEvent(3,'Piano'),0,0xc8,29,0,0x98,64,100,30,0x88,64,0]
   ));
   const {sources}=inspected;
-  assert.deepEqual(sources.map(s=>s.suggestedPart),['violin',null,'bass','keys','drums',null,null]);
+  assert.deepEqual(sources.map(s=>s.suggestedPart),['violin',null,'bass','keys','drums',null,'guitar2']);
   assert.deepEqual(sources.map(s=>s.trackNumber),[2,3,4,5,6,7,8]);
   assert.equal(sources[0].name,'Партия A · СКРИПКА');
   assert.equal(sources[0].trackName,'Партия A');
   assert.equal(sources[0].instrumentName,'СКРИПКА');
   assert.equal(sources[0].channel,6);
   const out=materializeMidi(inspected,Object.fromEntries(sources.map(s=>[s.id,s.suggestedPart])));
-  assert.deepEqual(out.notes.map(n=>n.part),['violin','bass','keys','drums']);
+  assert.deepEqual(out.notes.map(n=>n.part),['violin','bass','keys','drums','guitar2']);
   assert.equal(out.bpm,100);
   assert.equal(out.lengthTicks,90);
   assert.equal(out.tempoChanges,true);
