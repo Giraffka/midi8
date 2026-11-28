@@ -189,9 +189,19 @@ function GenrePicker({value,fromPrompt,onSelect}) {
   </Field>;
 }
 
-function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTypes,timing,setTiming,apiKey,setApiKey,hasStoredKey,keySaved,keyStorageBusy,saveKey,forgetKey,onGenerate,busy,onCancel,beforeRecording}) {
+function Generator({initial,instruments:genreInstruments,setInstruments:setGenreInstruments,sectionTypes:genreSections,setSectionTypes:setGenreSections,timing:genreTiming,setTiming:setGenreTiming,apiKey,setApiKey,hasStoredKey,keySaved,keyStorageBusy,saveKey,forgetKey,onGenerate,busy,onCancel,beforeRecording}) {
   const {t}=useLanguage();
   const [kind,setKind]=useState('genre');
+  const isPrompt=kind==='prompt';
+  const [promptInstruments,setPromptInstruments]=useState([]);
+  const [promptSections,setPromptSections]=useState([]);
+  const [promptTiming,setPromptTiming]=useState({choice:null,minutes:'',seconds:'',bars:null,meter:''});
+  const instruments=isPrompt?promptInstruments:genreInstruments;
+  const setInstruments=isPrompt?setPromptInstruments:setGenreInstruments;
+  const sectionTypes=isPrompt?promptSections:genreSections;
+  const setSectionTypes=isPrompt?setPromptSections:setGenreSections;
+  const timing=isPrompt?promptTiming:genreTiming;
+  const setTiming=isPrompt?setPromptTiming:setGenreTiming;
   const [savedKeyOpen,setSavedKeyOpen]=useState(false);
   const keyPanelOpen=!keySaved || savedKeyOpen;
   const initialGenre=GENRES.find(g=>g.id===initial.genre);
@@ -199,9 +209,9 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
   const initialMeter=normalizeTimeSignature(initial.timeSignature);
   const meterText=timing.meter??(initialMeter.numerator+'/'+initialMeter.denominator);
   const timeSignature=parseMeter(meterText);
-  const meterValid=timeSignature!==null;
-  const maxBars=meterValid?Math.floor(maxProjectTicks(timeSignature)/ticksPerBar(timeSignature)):MAX_BARS;
-  const barText=String(timing.bars??([1,2,4,8,16].includes(initial.bars)?initial.bars:4));
+  const meterValid=timeSignature!==null || (isPrompt && !meterText);
+  const maxBars=timeSignature?Math.floor(maxProjectTicks(timeSignature)/ticksPerBar(timeSignature)):MAX_BARS;
+  const barText=String(timing.bars??(!isPrompt && [1,2,4,8,16].includes(initial.bars)?initial.bars:4));
   const bars=readBarCount(barText,maxBars);
   const [prompt,setPrompt]=useState('');
   const [dictating,setDictating]=useState(false);
@@ -227,7 +237,6 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
       ?current.filter(type=>type!==id)
       :SECTION_TYPES.filter(type=>type.id===id || current.includes(type.id)).map(type=>type.id));
   }
-  const isPrompt=kind==='prompt';
   const selected=isPrompt?promptParameters:form;
   function changePromptParameter(name,value) {
     setPromptParameters(prev=>{
@@ -250,7 +259,7 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
     const tempoText=isPrompt?promptParameters.bpm:tempo;
     const bpm=keepProject?initial.bpm:tempoText==null?null:Number(tempoText);
     if (!keepProject && bpm!==null && (!Number.isInteger(bpm) || bpm<30 || bpm>300)) return Alert.alert(t('Темп'),t('Введите число от 30 до 300 BPM.'));
-    if (!instruments.length || !meterValid || (durationChoice==='bars' && !bars)) return;
+    if ((!isPrompt && !instruments.length) || !meterValid || (durationChoice==='bars' && !bars)) return;
     const activeMeter=keepProject?initialMeter:timeSignature;
     if (timeError) return Alert.alert(t('Продолжительность'),t(timeError));
     if (customTime || minutes!=null) {
@@ -263,29 +272,31 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
     }
     if (append && durationChoice==='bars' && initial.lengthTicks+bars*ticksPerBar(activeMeter)>maxProjectTicks(activeMeter))
       return Alert.alert(t('Продолжительность'),t('В конце проекта недостаточно места для выбранной длины.'));
-    const options={bars:bars??4,timeSignature:activeMeter,kind,append,layer,prompt:prompt.trim(),durationMinutes:minutes,durationSeconds:seconds,instruments,sectionTypes};
+    const selectedBars=isPrompt && durationChoice!=='bars'?undefined:bars;
+    const options={bars:selectedBars,timeSignature:activeMeter,kind,append,layer,prompt:prompt.trim(),durationMinutes:minutes,durationSeconds:seconds,instruments,sectionTypes};
     if (isPrompt) {
-      const overrides={...(keepProject && initial.genre!=='imported'?{key:initial.key,mode:initial.mode}:{}),...promptParameters};
+      const overrides={...promptParameters};
       if (bpm!==null) overrides.bpm=bpm;
-      onGenerate({...options,promptParameters:overrides});
+      onGenerate({...options,promptParameters:overrides,inferFromPrompt:true});
     } else {
       onGenerate({...options,genre:form.genre,key:form.key,mode:form.mode,bpm});
     }
   };
   const invalidTiming=!meterValid || (durationChoice==='bars' && !bars) || !!timeError;
-  const rollDisabled=busy || dictating || invalidTiming || !instruments.length;
+  const rollDisabled=busy || dictating || invalidTiming || (!isPrompt && !instruments.length);
   const generateDisabled=rollDisabled || (isPrompt && (!prompt.trim() || !apiKey.trim()));
   function rollArrangement() {
     if (rollDisabled) return;
-    const music=rollGenre(form.genre,seconds??(minutes!=null?minutes*60:null),Math.random,timeSignature);
+    const rollMinutes=isPrompt && durationChoice===null?4:minutes;
+    const music=rollGenre(form.genre,seconds??(rollMinutes!=null?rollMinutes*60:null),Math.random,timeSignature);
     if (!music) {
       Alert.alert(t('Продолжительность'),t('При {bpm} BPM максимальная длительность — {time} (мин:сек).',
         {bpm:30,time:totalTime(maxDurationSeconds(30,0,timeSignature))}));
       return;
     }
     Keyboard.dismiss();
-    onGenerate({...music,kind:'genre',bars:bars??4,timeSignature,durationMinutes:minutes,durationSeconds:seconds,
-      instruments,sectionTypes,append:false});
+    onGenerate({...music,kind:'genre',bars:bars??4,timeSignature:normalizeTimeSignature(timeSignature),durationMinutes:rollMinutes,durationSeconds:seconds,
+      instruments:instruments.length?instruments:undefined,sectionTypes,append:false});
   }
   return <>
     <View style={s.between}><Heading title="Генератор"/>
@@ -320,6 +331,7 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
           disabled={busy || (!dictating && prompt.length>=promptLimit)} onBusyChange={setDictating}
           onText={text=>setPrompt(current=>(current+(current && !/\s$/.test(current)?' ':'')+text).slice(0,promptLimit))}/>
         {prompt.length===promptLimit && <Text style={s.small}>{t('Достигнут предел в {count} символов.',{count:promptLimit})}</Text>}
+        <Text style={s.small}>{t('Опишите инструменты, длительность и стиль. Параметры, выбранные вручную, имеют приоритет.')}</Text>
       </Field>
       <View style={s.panel}>
         {keySaved ? <Pressable accessibilityRole="button" accessibilityState={{expanded:keyPanelOpen}}
@@ -342,7 +354,7 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
         </Pressable>
         <Text style={s.small}>{t('Музыку сочиняет {model}. Запрос оплачивается с вашего API-аккаунта OpenAI.',{model:ARRANGEMENT_MODEL.label})}</Text>
         <View style={s.wrap}>
-          <Action compact label={keySaved?'Сохранён на этом телефоне':'Сохранить на этом телефоне'}
+          <Action compact label={keySaved?'Сохранён на этом устройстве':'Сохранить на этом устройстве'}
             disabled={keyStorageBusy || !apiKey.trim() || keySaved} onPress={async()=>{
               if (await saveKey()) {Keyboard.dismiss();setSavedKeyOpen(false);}
             }}/>
@@ -351,11 +363,11 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
         </>}
       </View>
     </>}
-    <Field label="Инструменты">
+    <Field nativeID="midi8-instruments" label="Инструменты">
       <View style={generatorStyles.grid}>{tracks.map(track=>{
         const checked=instruments.includes(track.id);
         return <Pressable key={track.id} accessibilityRole="checkbox" accessibilityLabel={t(track.label)}
-          accessibilityState={{checked}} onPress={()=>setInstruments(current=>current.includes(track.id)
+          accessibilityState={{checked}} aria-checked={checked} onPress={()=>setInstruments(current=>current.includes(track.id)
             ? current.filter(id=>id!==track.id) : [...current,track.id])}
           style={({pressed})=>[generatorStyles.instrument,checked && generatorStyles.instrumentActive,pressed && s.pressed]}>
           <Icon name={track.icon} size={18} color={checked?track.color:C.faint}/>
@@ -363,15 +375,15 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
           <Icon name={checked?'checkbox':'square-outline'} size={17} color={checked?C.mist:C.faint}/>
         </Pressable>;
       })}</View>
-      {!instruments.length && <Text accessibilityLiveRegion="polite" style={s.small}>{t('Выберите хотя бы один инструмент.')}</Text>}
+      {!isPrompt && !instruments.length && <Text accessibilityLiveRegion="polite" style={s.small}>{t('Выберите хотя бы один инструмент.')}</Text>}
     </Field>
-    <DurationPicker timing={timing} setTiming={setTiming} barText={barText} maxBars={maxBars} timeError={timeError}/>
-    <MeterPicker value={meterText} valid={meterValid} onChange={meter=>setTiming(old=>({...old,meter}))}/>
-    <Field label="Части песни">
+    <DurationPicker fromPrompt={isPrompt} timing={timing} setTiming={setTiming} barText={barText} maxBars={maxBars} timeError={timeError}/>
+    <MeterPicker key={kind} fromPrompt={isPrompt} value={meterText} valid={meterValid} onChange={meter=>setTiming(old=>({...old,meter}))}/>
+    <Field nativeID="midi8-sections" label="Части песни">
       <View style={generatorStyles.grid}>{SECTION_TYPES.map(({id,label})=>{
         const checked=sectionTypes.includes(id);
         return <Pressable key={id} accessibilityRole="checkbox" accessibilityLabel={t(label)}
-          accessibilityState={{checked}} onPress={()=>toggleSection(id)}
+          accessibilityState={{checked}} aria-checked={checked} onPress={()=>toggleSection(id)}
           style={({pressed})=>[generatorStyles.instrument,checked && generatorStyles.instrumentActive,pressed && s.pressed]}>
           <Text style={generatorStyles.instrumentName}>{t(label)}</Text>
           <Icon name={checked?'checkbox':'square-outline'} size={17} color={checked?C.mist:C.faint}/>
@@ -407,7 +419,7 @@ function Generator({initial,instruments,setInstruments,sectionTypes,setSectionTy
         <Icon name={showRequest?'chevron-up':'chevron-down'} size={16} color={C.violet}/>
         <Text style={{color:C.violet}}>{t('Текст запроса')}</Text>
       </Pressable>
-      {showRequest && !invalidTiming && instruments.length>0 && <View style={s.panel}><Text selectable style={s.body}>{formatArrangementPrompt(prompt,promptParameters,bars??4,minutes,instruments,seconds,sectionTypes,timeSignature)}</Text></View>}
+      {showRequest && !invalidTiming && <View style={s.panel}><Text selectable style={s.body}>{formatArrangementPrompt(prompt,promptParameters,durationChoice==='bars'?bars:undefined,minutes,instruments,seconds,sectionTypes,timeSignature) || t('Опишите аккомпанемент.')}</Text></View>}
     </>}
     <Action primary icon="sparkles-outline" label={busy?'Генерация…':'Создать аккомпанемент'}
       disabled={generateDisabled} onPress={()=>submit('new')}/>
@@ -475,7 +487,7 @@ function StudioTransport({project,slider,status,onToggle,onStop,onTempo}) {
   const secondsPerTick=60/(PPQ*project.bpm);
   const elapsed=totalTime(tick*secondsPerTick);
   const duration=totalTime(project.lengthTicks*secondsPerTick);
-  return <View style={styles.transportPanel}>
+  return <View nativeID="midi8-transport" style={styles.transportPanel}>
     <View style={styles.transportRow}>
       <View accessible accessibilityLabel={t('{elapsed} из {duration}',{elapsed,duration})} style={styles.clock}>
         <Text style={styles.clockValue}>{elapsed}</Text>
@@ -499,9 +511,9 @@ function StudioTransport({project,slider,status,onToggle,onStop,onTempo}) {
   </View>;
 }
 
-function Workspace() {
+function Workspace({host}) {
   const {t}=useLanguage();
-  const [project,setProject]=useState(readProject);
+  const [project,setProject]=useState(()=>host ? host.project ?? freshProject() : readProject());
   const [instruments,setInstruments]=useState(()=>tracks.map(track=>track.id));
   const [sectionTypes,setSectionTypes]=useState([]);
   const [timing,setTiming]=useState({choice:4,minutes:'1',seconds:'00',bars:null});
@@ -509,6 +521,7 @@ function Workspace() {
   const [editorStartBar,setEditorStartBar]=useState(0);
   const [playbackStatus,setPlaybackStatus]=useState('stopped'), [progress,setProgress]=useState(null);
   const [seekPreview,setSeekPreview]=useState(null), [scrubbing,setScrubbing]=useState(false);
+  const [seekRevision,setSeekRevision]=useState(0);
   const seekStatus=useRef(null);
   const [gridTouched,setGridTouched]=useState(false);
   const [solo,setSolo]=useState(false), [busy,setBusy]=useState(false);
@@ -543,7 +556,7 @@ function Workspace() {
     }).catch(()=>{
       if (keySession.current!==session) return;
       updateKeys({busy:false});
-      Alert.alert(t('Ключ'),t('Не удалось прочитать защищённое хранилище телефона.'));
+      Alert.alert(t('Ключ'),t('Не удалось прочитать защищённое хранилище устройства.'));
     });
     return ()=>{keySession.current=null;};
   },[]);
@@ -565,7 +578,7 @@ function Workspace() {
     } catch {
       if (keySession.current===session) {
         updateKeys({busy:false});
-        Alert.alert(t('Ключ'),t(remove?'Не удалось удалить сохранённый ключ.':'Не удалось сохранить ключ в защищённом хранилище телефона.'));
+        Alert.alert(t('Ключ'),t(remove?'Не удалось удалить сохранённый ключ.':'Не удалось сохранить ключ в защищённом хранилище устройства.'));
       }
       return false;
     }
@@ -581,30 +594,72 @@ function Workspace() {
   };
   const mountRevision=useRef(0);
   useEffect(()=>{
+    if (!host?.subscribeTransport) return;
+    return host.subscribeTransport(snapshot=>{
+      if (snapshot.error) {
+        setNotice(snapshot.error.message);
+        if (snapshot.stopped) setPlaybackStatus('stopped');
+        return;
+      }
+      const ended=snapshot.status==='ended';
+      setPlaybackStatus(ended?'stopped':snapshot.status);
+      setProgress(ended || (snapshot.status==='stopped' && snapshot.tick===0) ? null : snapshot.tick);
+      soloPart.current=snapshot.soloPart;
+      setSolo(snapshot.soloPart!==null);
+      if (snapshot.mutedParts.length!==mutedRef.current.length ||
+          snapshot.mutedParts.some(id=>!mutedRef.current.includes(id))) {
+        mutedRef.current=snapshot.mutedParts;
+        setMutedParts(snapshot.mutedParts);
+      }
+    });
+  },[host]);
+  useEffect(()=>{
     const revision=++mountRevision.current;
     // Fast Refresh immediately reattaches effects on the same mounted workspace.
     return ()=>queueMicrotask(()=>{
       if (mountRevision.current!==revision) return;
       transport.current++;
-      stopPlayback();
+      if (!host) stopPlayback();
       pending.current?.abort();
     });
   },[]);
   useEffect(()=>{
+    if (!host) return;
+    let initial=true;
+    return host.subscribeProject(restored=>{
+      if (!initial) {
+        pending.current?.abort();
+        history.current=[];
+        seekStatus.current=null;
+        setSeekPreview(null);
+        setScrubbing(false);
+        setPart(null);
+      }
+      if (restored) setProject(restored);
+      else if (!initial) setProject(freshProject());
+      initial=false;
+    });
+  },[host]);
+  useEffect(()=>{
+    if (host) {
+      host.saveProject(project).catch(()=>setNotice('Не удалось сохранить проект на устройстве. Экспортируйте MIDI.'));
+      return;
+    }
     try {
       const file=projectFile();
       if (!file.exists) file.create();
       file.writeSync(JSON.stringify({...project,version:2}));
     } catch { setNotice('Не удалось сохранить проект на устройстве. Экспортируйте MIDI.'); }
-  },[project]);
+  },[project,host]);
   function commit(next) {
-    stop();
+    if (!host) stop();
     history.current=[...history.current.slice(-11),project];
     setProject(next);
   }
   function undo() {
     if (!history.current.length) return;
-    stop();setProject(history.current.pop());setNotice('');
+    if (!host) stop();
+    setProject(history.current.pop());setNotice('');
   }
   function chooseSolo(id) {
     soloPart.current=id;
@@ -674,7 +729,13 @@ function Workspace() {
   function seekTo(value) {
     const tick=Math.min(project.lengthTicks,Math.max(0,Math.round(value)));
     const shouldPlay=(seekStatus.current??playbackStatus)==='playing';
+    setSeekRevision(previous=>previous+1);
     setSeekPreview(null);
+    if (host?.seekPlayback) {
+      host.seekPlayback(tick,shouldPlay && tick<project.lengthTicks);
+      setProgress(tick);
+      return;
+    }
     if (shouldPlay && tick<project.lengthTicks) {
       startPlayback(tick);
     } else {
@@ -697,37 +758,39 @@ function Workspace() {
     setBusy(true);
     const controller=new AbortController();pending.current=controller;
     try {
-      const {append,layer,durationMinutes,durationSeconds}=options;
+      const {append,layer}=options;
       const bpm=append || layer?project.bpm:options.bpm;
       const offset=append?project.lengthTicks:0;
-      const structured=options.sectionTypes?.length>0;
-      const params={...options,bpm,offset:structured?0:offset};
+      let sectionTypes=options.sectionTypes;
+      const params={...options,bpm,offset:sectionTypes?.length?0:offset};
       let out;
       let sourcePhrase;
       let settings=options;
       if(options.kind==='prompt') {
         const phrase=await requestArrangement({...params,projectTempo:append || layer,apiKey:apiKey.trim(),signal:controller.signal});
         const motifBars=phrase.lengthTicks/ticksPerBar(phrase.timeSignature);
-        const lengthTicks=arrangementLength(options.bars,phrase.bpm,durationMinutes,durationSeconds,phrase.timeSignature);
+        const lengthTicks=arrangementLength(phrase.targetBars,phrase.bpm,null,phrase.durationSeconds,phrase.timeSignature);
         settings=phrase;
-        if (structured) {
+        sectionTypes=phrase.sectionTypes;
+        if (sectionTypes.length) {
           sourcePhrase=phrase;
           out={...phrase,lengthTicks};
         } else {
-          out=lengthTicks===phrase.lengthTicks?phrase:repeatPhrase(phrase,motifBars,durationMinutes,durationSeconds,options.bars);
+          out=lengthTicks===phrase.lengthTicks?phrase:repeatPhrase(phrase,motifBars,null,phrase.durationSeconds,phrase.targetBars);
         }
       } else {
         out=generateArrangement(params);
       }
       if(controller.signal.aborted) return;
-      if (structured) out=arrangeGeneratedSections(out,options.sectionTypes,sourcePhrase);
-      if (append && (structured || options.kind==='prompt')) {
+      if (sectionTypes?.length) out=arrangeGeneratedSections(out,sectionTypes,sourcePhrase,options.inferFromPrompt);
+      if (append && (sectionTypes?.length || options.kind==='prompt')) {
         out={...out,notes:out.notes.map(note=>({...note,start:note.start+offset}))};
       }
       const notes=layer?layerNotes(project.notes,out.notes):append?[...project.notes,...out.notes]:out.notes;
       if(notes.length>MAX_NOTES) throw Error('Проект превысил предел в '+MAX_NOTES+' нот.');
       const lengthTicks=layer?Math.max(project.lengthTicks,out.lengthTicks):offset+out.lengthTicks;
-      if (lengthTicks>maxProjectTicks(options.timeSignature)) throw Error('В конце проекта недостаточно места для выбранной длины.');
+      const timeSignature=out.timeSignature;
+      if (lengthTicks>maxProjectTicks(timeSignature)) throw Error('В конце проекта недостаточно места для выбранной длины.');
       let sections=project.sections;
       if (!append && !layer) sections=out.sections;
       else if (out.sections?.length) {
@@ -737,7 +800,7 @@ function Workspace() {
       if (layer && notes.length===project.notes.length && lengthTicks===project.lengthTicks &&
           (sections?.length??0)===(project.sections?.length??0)) throw Error('Все ноты новой партии уже звучат в проекте.');
       commit({...(append || layer?project:{genre:settings.genre,mode:settings.mode,key:settings.key}),
-        timeSignature:options.timeSignature,bpm:out.bpm,notes,lengthTicks,bars:barCount(lengthTicks,options.timeSignature),sections});
+        timeSignature,bpm:out.bpm,notes,lengthTicks,bars:barCount(lengthTicks,timeSignature),sections});
       navigate('studio');
     } catch(error) {
       if (!controller.signal.aborted && !showOpenAiLimitAlert(error,t)) Alert.alert(t('Генератор'),translateStudioMessage(t,error.message));
@@ -746,20 +809,20 @@ function Workspace() {
       setBusy(false);
     }
   }
-  return <SafeAreaView style={s.safe} edges={['top','left','right']}>
+  return <SafeAreaView nativeID="midi8-workspace" style={s.safe} edges={['top','left','right']}>
     <StatusBar barStyle="light-content"/>
-    <View style={styles.brandRow}><View style={styles.brandLockup}>
+    <View nativeID="midi8-brand" style={styles.brandRow}><View style={styles.brandLockup}>
       <StringsMark/>
       <Image source={require('../assets/midi8-wordmark.png')} style={styles.wordmark} resizeMode="contain"
         fadeDuration={0} accessible accessibilityRole="image" accessibilityLabel="midi8"/></View>
       <Pressable accessibilityRole="button" accessibilityLabel={t('Отменить изменение')} onPress={undo} disabled={!history.current.length}
         style={[styles.undo,!history.current.length && s.disabled]}><Icon name="arrow-undo" size={18}/></Pressable>
     </View>
-    <KeyboardAvoidingView style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
-    <ScrollView ref={scroller} scrollEnabled={!gridTouched && !scrubbing} nestedScrollEnabled
+    <KeyboardAvoidingView nativeID="midi8-body" style={{flex:1}} behavior={Platform.OS==='ios'?'padding':undefined}>
+    <ScrollView nativeID={'midi8-page-'+(tab==='studio' && part?'roll':tab)} ref={scroller} scrollEnabled={!gridTouched && !scrubbing} nestedScrollEnabled
       keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
       {tab==='studio' && !part && <>
-        <View style={styles.projectInfo}>
+        <View nativeID="midi8-project-info" style={styles.projectInfo}>
           <HeadingText style={styles.projectLabel}>{t('Аккомпанемент')}</HeadingText>
           <HeadingText accessibilityRole="header" style={styles.projectTitle}>{project.title || t(genreName(project.genre))}</HeadingText>
           <View style={s.row}>
@@ -778,7 +841,7 @@ function Workspace() {
         <View style={{gap:9}}>
           <HeadingText accessibilityRole="header" style={s.h2}>{t('Дорожки')}</HeadingText>
           <ArrangementTracks timeSignature={project.timeSignature} notes={project.notes} lengthTicks={project.lengthTicks} progress={seekPreview??progress}
-            playing={playbackStatus==='playing'} onOpenTrack={openTrack} mutedParts={mutedParts} onTogglePart={toggleTrackSound}/>
+            playing={playbackStatus==='playing'} seekRevision={seekRevision} onOpenTrack={openTrack} mutedParts={mutedParts} onTogglePart={toggleTrackSound}/>
         </View>
       </>}
       {tab==='studio' && part && <>
@@ -837,13 +900,13 @@ function Workspace() {
         </View>
       </KeyboardAvoidingView>
     </Modal>
-    <SafeAreaView edges={['bottom']} style={styles.nav}>{tabs.map(item=><Pressable key={item.id} accessibilityRole="tab" accessibilityState={{selected:tab===item.id}}
+    <SafeAreaView nativeID="midi8-nav" edges={['bottom']} style={styles.nav} accessibilityRole="tablist">{tabs.map(item=><Pressable key={item.id} accessibilityRole="tab" accessibilityLabel={t(item.label)} accessibilityState={{selected:tab===item.id}}
       onPress={()=>navigate(item.id)} style={styles.navButton}>
       <View style={[styles.navIcon,tab===item.id && styles.navIconActive]}><Icon name={item.icon} size={20} color={tab===item.id?C.bg:C.faint}/></View>
       <Text style={[styles.navLabel,tab===item.id && styles.navLabelActive]}>{t(item.label)}</Text></Pressable>)}</SafeAreaView>
   </SafeAreaView>;
 }
-export default function Studio(){return <SafeAreaProvider><LanguageProvider><Workspace/></LanguageProvider></SafeAreaProvider>;}
+export default function Studio({host}={}){return <SafeAreaProvider><LanguageProvider><Workspace host={host}/></LanguageProvider></SafeAreaProvider>;}
 const styles=StyleSheet.create({
   stopButton:{width:44,height:44,alignItems:'center',justifyContent:'center',backgroundColor:C.raised,borderRadius:12},
   keyFields:{gap:8},

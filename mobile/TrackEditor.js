@@ -1,12 +1,12 @@
 import {HeadingText} from './headingFonts';
 import {useLanguage} from './language';
 import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Animated, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
+import {Animated, Platform, Pressable, ScrollView, StyleSheet, Text, View} from 'react-native';
 import {MAX_NOTES} from './engine';
 import PianoKeyboard from './PianoKeyboard';
 import RollPlayhead from './RollPlayhead';
 import {indexNotesByPitch, notesInRange, rollGrid, rollTickAt} from './rollTimeline';
-import {C, tracks} from './ui';
+import {C, tracks, useNativeDriver} from './ui';
 
 const PIANO_LAYOUT = {rows:12, rowHeight:20, gutterWidth:44};
 const DRUM_LAYOUT = {rows:8, rowHeight:32, gutterWidth:64};
@@ -120,6 +120,7 @@ function Editor({notes, part, bars=1, initialBar=0, onChange, playhead=null, pla
   const [velocity,setVelocity] = useState(86);
   const horizontal = useRef(null);
   const vertical = useRef(null);
+  const gridSurface = useRef(null);
   const gesture = useRef(null);
   const cursorPositionRef = useRef(null);
   const outerLocked = useRef(false);
@@ -166,7 +167,7 @@ function Editor({notes, part, bars=1, initialBar=0, onChange, playhead=null, pla
   const viewportHeight = rows*rowHeight;
   const headerShift = useMemo(()=>Animated.multiply(Animated.modulo(scrollX,gridWidth || 1),-1),[scrollX,gridWidth]);
   const onTimeScroll = useMemo(()=>Animated.event(
-    [{nativeEvent:{contentOffset:{x:scrollX}}}],{useNativeDriver:true}),[scrollX]);
+    [{nativeEvent:{contentOffset:{x:scrollX}}}],{useNativeDriver}),[scrollX]);
 
   useEffect(()=>()=>{
     clearTimeout(gesture.current?.timer);
@@ -236,6 +237,22 @@ function Editor({notes, part, bars=1, initialBar=0, onChange, playhead=null, pla
       setRowBand(Math.floor(nextY/viewportHeight));
     }
   },[count,gridWidth,height,viewportHeight]);
+
+  useEffect(()=>{
+    const grid=gridSurface.current;
+    if (Platform.OS!=='web' || !grid || !gridWidth) return;
+    function scrollWheel(event) {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      const unit=event.deltaMode===1 ? rowHeight : event.deltaMode===2 ? viewportHeight : 1;
+      const horizontalWheel=event.shiftKey && !event.deltaX;
+      const dx=horizontalWheel ? event.deltaY : event.deltaX;
+      const dy=horizontalWheel ? 0 : event.deltaY;
+      scrollToPosition(offsetX.current+dx*unit,offsetY.current+dy*unit);
+    }
+    grid.addEventListener('wheel',scrollWheel,{passive:false});
+    return ()=>grid.removeEventListener('wheel',scrollWheel);
+  },[scrollToPosition,rowHeight,viewportHeight,gridWidth]);
 
   useLayoutEffect(()=>{
     if (!gridWidth) return;
@@ -336,6 +353,12 @@ function Editor({notes, part, bars=1, initialBar=0, onChange, playhead=null, pla
 
   function moveGesture(current,pageX,pageY) {
     const dx=pageX-current.pageX, dy=pageY-current.pageY;
+    if (Platform.OS==='web' && current.hit && !current.nearCursor && !current.held &&
+        Math.max(Math.abs(dx),Math.abs(dy))>=TOUCH_SLOP) {
+      clearTimeout(current.timer);
+      current.held=true;
+      setSelectedId(current.hit.id);
+    }
     if (!current.held) {
       if (!current.swiped) {
         if (Math.max(Math.abs(dx),Math.abs(dy))<TOUCH_SLOP) return;
@@ -500,7 +523,7 @@ function Editor({notes, part, bars=1, initialBar=0, onChange, playhead=null, pla
             </View>
           </View>
         </ScrollView>
-        <View style={StyleSheet.absoluteFill} collapsable={false}
+        <View ref={gridSurface} style={StyleSheet.absoluteFill} collapsable={false}
           accessibilityLabel={t('Нотная сетка')}
           onStartShouldSetResponder={()=>true}
           onResponderGrant={onGrant} onResponderMove={onMove}
@@ -510,7 +533,9 @@ function Editor({notes, part, bars=1, initialBar=0, onChange, playhead=null, pla
       {gridWidth>0 && <RollPlayhead timeSignature={timeSignature} tick={tick} playing={playing && !scrubbing} bpm={bpm} width={gridWidth} positionAtTouchRef={cursorPositionRef}
         gutter={gutterWidth} scrollX={scrollX} end={songEnd}/>}
     </View>
-    <Text style={s.hint}>{t('Касание пустой клетки добавляет ноту, касание ноты удаляет её. Удерживайте ноту для редактирования или переноса. Перетащите линию для перемотки. Листайте сетку в любом направлении.')}</Text>
+    <Text style={s.hint}>{t(Platform.OS==='web'
+      ? 'Щелчок добавляет или удаляет ноту. Перетащите ноту, чтобы переместить её. Колесо прокручивает высоту, Shift с колесом — такты. На трекпаде прокручивайте двумя пальцами.'
+      : 'Касание пустой клетки добавляет ноту, касание ноты удаляет её. Удерживайте ноту для редактирования или переноса. Перетащите линию для перемотки. Листайте сетку в любом направлении.')}</Text>
     <View style={s.inspector}>
       <HeadingText style={s.inspectorTitle}>{selected ? labelFor(part,selected.pitch,t) : t('Новая нота')}</HeadingText>
       <View style={s.setting}>

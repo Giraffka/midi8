@@ -47,9 +47,10 @@ export function BarCountPicker({value,max,onChange}) {
   </View>;
 }
 
-export function DurationPicker({timing,setTiming,barText,maxBars,timeError}) {
+export function DurationPicker({fromPrompt=false,timing,setTiming,barText,maxBars,timeError}) {
   const {t}=useLanguage();
   const byBars=timing.choice==='bars';
+  const automatic=fromPrompt && timing.choice==null;
   const minute=typeof timing.choice==='number'?String(timing.choice):timing.minutes;
   const second=typeof timing.choice==='number'?'00':timing.seconds;
   function preset(n) {
@@ -61,14 +62,17 @@ export function DurationPicker({timing,setTiming,barText,maxBars,timeError}) {
   }
   function mode(bars) {
     Keyboard.dismiss();
-    setTiming(old=>({...old,choice:bars?'bars':old.lastTime??4,lastTime:old.choice==='bars'?old.lastTime:old.choice}));
+    setTiming(old=>({...old,choice:bars?'bars':old.lastTime??(fromPrompt?'custom':4),
+      lastTime:old.choice==='bars' || old.choice==null?old.lastTime:old.choice}));
   }
-  return <Field label="Длительность">
+  return <Field nativeID="midi8-duration" label="Длительность">
     <View accessibilityRole="radiogroup" accessibilityLabel={t('Длительность')} style={styles.row}>
-      <Option label={t('Время')} active={!byBars} onPress={()=>{if(byBars)mode(false);}}/>
+      {fromPrompt && <Option label={t('Из описания')} active={automatic}
+        onPress={()=>{Keyboard.dismiss();setTiming(old=>({...old,choice:null}));}}/>}
+      <Option label={t('Время')} active={!byBars && !automatic} onPress={()=>{if(byBars || automatic)mode(false);}}/>
       <Option label={t('Такты')} active={byBars} onPress={()=>{if(!byBars)mode(true);}}/>
     </View>
-    {byBars?<BarCountPicker value={barText} max={maxBars} onChange={bars=>setTiming(old=>({...old,bars}))}/>:<>
+    {byBars?<BarCountPicker value={barText} max={maxBars} onChange={bars=>setTiming(old=>({...old,bars}))}/>:!automatic && <>
       <View style={styles.row}>
         <View accessibilityRole="radiogroup" accessibilityLabel={t('Время')} style={styles.row}>
           {[3,4,5].map(n=><Option key={n} label={n+':00'} spoken={t('{count} мин',{count:n})}
@@ -87,16 +91,18 @@ export function DurationPicker({timing,setTiming,barText,maxBars,timeError}) {
   </Field>;
 }
 
-export function MeterPicker({value,onChange,valid}) {
+export function MeterPicker({fromPrompt=false,value,onChange,valid}) {
   const {t}=useLanguage();
   const [editing,setEditing]=useState(false);
-  return <Field label="Размер такта">
+  return <Field nativeID="midi8-meter" label="Размер такта">
     <View accessibilityRole="radiogroup" accessibilityLabel={t('Размер такта')} style={styles.row}>
+      {fromPrompt && <Option label={t('Из описания')} active={!value}
+        onPress={()=>{Keyboard.dismiss();onChange('');setEditing(false);}}/>}
       {meterPresets.map(meter=><Option key={meter} label={meter} active={value===meter}
         onPress={()=>{Keyboard.dismiss();onChange(meter);setEditing(false);}}/>)}
       <Pressable accessibilityRole="button" accessibilityLabel={t('Ввести размер такта')} accessibilityState={{expanded:editing}}
-        onPress={()=>setEditing(v=>!v)} style={[styles.option,!meterPresets.includes(value) && styles.selected]}>
-        <Icon name="pencil-outline" size={16} color={meterPresets.includes(value)?C.muted:C.bg}/>
+        onPress={()=>setEditing(v=>!v)} style={[styles.option,!!value && !meterPresets.includes(value) && styles.selected]}>
+        <Icon name="pencil-outline" size={16} color={!value || meterPresets.includes(value)?C.muted:C.bg}/>
         {!meterPresets.includes(value) && !!value && <Text style={styles.selectedText}>{value}</Text>}
       </Pressable>
     </View>

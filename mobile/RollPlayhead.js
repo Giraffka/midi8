@@ -2,7 +2,7 @@ import React, {useLayoutEffect, useMemo, useRef} from 'react';
 import {Animated, Easing, StyleSheet, View} from 'react-native';
 import {PPQ} from './engine';
 import {ticksPerBar} from './meter';
-import {C} from './ui';
+import {C, useNativeDriver} from './ui';
 
 // The playlist reports its audio position every 100 ms. Animate only the gap to
 // the next report so buffering or an interrupted session cannot accumulate drift.
@@ -32,7 +32,7 @@ export default function RollPlayhead({tick,playing,bpm,width,gutter,scrollX,end,
     if (positionAtTouchRef) positionAtTouchRef.current=()=>anchor+
       (next-anchor)*Math.min(1,(performance.now()-start)/reportMs);
     const animation=Animated.timing(position,{toValue:next,duration:reportMs,easing:Easing.linear,
-      useNativeDriver:true,isInteraction:false});
+      useNativeDriver,isInteraction:false});
     animation.start();
     return ()=>animation.stop();
   },[tick,playing,bpm,end,width,position,positionAtTouchRef,barTicks]);

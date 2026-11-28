@@ -1,10 +1,12 @@
 import React from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 import {useLanguage} from './language';
 import {HeadingText} from './headingFonts';
 import {PARTS} from './engine';
+
+export const useNativeDriver = Platform.OS !== 'web';
 
 export const C = {
   bg: '#271938', panel: '#312141', raised: '#3f2d51', border: '#69557e', fieldBorder: '#9985aa',
@@ -46,9 +48,9 @@ export function Heading({title,subtitle}) {
   return <View style={{gap:4}}><HeadingText accessibilityRole="header" style={s.h1}>{t(title)}</HeadingText>
     {!!subtitle && <Text style={s.body}>{t(subtitle)}</Text>}</View>;
 }
-export function Field({label,children}) {
+export function Field({label,children,nativeID}) {
   const {t}=useLanguage();
-  return <View style={{gap:9}}><HeadingText style={s.fieldLabel}>{t(label)}</HeadingText>{children}</View>;
+  return <View nativeID={nativeID} style={{gap:9}}><HeadingText style={s.fieldLabel}>{t(label)}</HeadingText>{children}</View>;
 }
 export const s=StyleSheet.create({
   safe:{flex:1,backgroundColor:C.bg}, content:{paddingHorizontal:19,paddingTop:15,paddingBottom:24,gap:19},

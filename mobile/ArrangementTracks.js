@@ -1,10 +1,11 @@
 import {useLanguage} from './language';
 import React, {memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState} from 'react';
-import {Animated, FlatList, Pressable, StyleSheet, Text, View} from 'react-native';
+import {Animated, FlatList, Platform, Pressable, StyleSheet, Text, View} from 'react-native';
+import {bindArrangementScroll} from './arrangementPointerScroll';
 import {normalizeTimeSignature,ticksPerBar} from './meter';
 import {indexNotesByPitch, notesInRange} from './rollTimeline';
 import {noteCountLabel} from './secondaryTranslations';
-import {C, Icon, tracks} from './ui';
+import {C, Icon, tracks, useNativeDriver} from './ui';
 
 const VISIBLE_BARS = 2;
 const RULER_HEIGHT = 46;
@@ -114,7 +115,7 @@ export default function ArrangementTracks({progress,timeSignature,lengthTicks,pl
   const tick=Number.isFinite(progress)?Math.max(0,Math.min(end,progress)):null;
   const playingBar=Math.floor(Math.max(0,Math.min(tick??0,end-1))/barTicks);
   const fraction=tick===null?0:(tick-playingBar*barTicks)/barTicks;
-  const [cursorPosition]=useState(()=>new Animated.Value(fraction,{useNativeDriver:true}));
+  const [cursorPosition]=useState(()=>new Animated.Value(fraction,{useNativeDriver}));
   useLayoutEffect(()=>{cursorPosition.setValue(fraction);},[cursorPosition,fraction]);
   return <TrackOverview {...props} barTicks={barTicks} beatCount={beatCount} end={end} playing={playing}
     playingBar={playingBar} cursorBar={tick===null?null:playingBar} cursorPosition={cursorPosition}
@@ -124,7 +125,7 @@ export default function ArrangementTracks({progress,timeSignature,lengthTicks,pl
 // Audio reports move the native cursor independently. Reconcile the timeline only
 // when its measure, navigation, or track content changes.
 const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,playing,playingBar,cursorBar,
-  cursorPosition,atCursorEnd,seekTick,onOpenTrack,mutedParts,onTogglePart}) {
+  cursorPosition,atCursorEnd,seekTick,seekRevision,onOpenTrack,mutedParts,onTogglePart}) {
   const {language,t}=useLanguage();
   const beats=useMemo(()=>Array.from({length:beatCount},(_,i)=>i),[beatCount]);
   const index=useMemo(()=>trackIndex(notes),[notes]);
@@ -135,7 +136,8 @@ const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,pl
   const list=useRef(null);
   const position=useRef(follow);
   const layoutTarget=useRef(follow);
-  const touching=useRef(false);
+  const browsing=useRef(false);
+  const browse=useCallback(()=>{browsing.current=true;},[]);
   const [barWidth,setBarWidth]=useState(0);
   const [view,setView]=useState({first:follow,atStart:follow===0,atEnd:follow===maxFirst});
 
@@ -151,19 +153,32 @@ const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,pl
     if (barWidth) list.current?.scrollToOffset({offset:position.current*barWidth,animated});
   },[barWidth,recordPosition]);
 
-  // Only page at a musical boundary while playing. A deliberate seek, stop, or new project
-  // also repositions the overview. Resizing alone preserves the manually scrolled location.
-  const cue=playing?follow:seekTick;
-  const previous=useRef({notes,end,cue,playing,barTicks});
+  useEffect(()=>{
+    if (Platform.OS!=='web' || !barWidth) return;
+    const node=list.current?.getScrollableNode();
+    if (node) return bindArrangementScroll(node,browse);
+  },[barWidth,browse]);
+
+  // Dragging, wheeling and the arrows let the user browse while the song
+  // keeps playing. An explicit transport or project change resumes following.
+  const previous=useRef({notes,end,playing,barTicks,follow,seekTick,seekRevision});
   useEffect(()=>{
     const old=previous.current;
-    previous.current={notes,end,cue,playing,barTicks};
-    if (old.notes===notes && old.end===end && old.cue===cue && old.playing===playing && old.barTicks===barTicks) return;
-    if (!touching.current) {
-      if (layoutTarget.current!==null) layoutTarget.current=follow;
-      goTo(follow);
-    }
-  },[notes,end,cue,playing,barTicks,follow,goTo]);
+    previous.current={notes,end,playing,barTicks,follow,seekTick,seekRevision};
+    const reposition=old.notes!==notes || old.end!==end || old.barTicks!==barTicks ||
+      old.seekRevision!==seekRevision || (!old.playing && playing) ||
+      (!playing && old.seekTick!==seekTick && (!old.playing || seekTick===null)) ||
+      (old.playing && !playing && seekTick===null);
+    if (reposition) browsing.current=false;
+    else if (!playing || old.follow===follow || browsing.current) return;
+    if (layoutTarget.current!==null) layoutTarget.current=follow;
+    goTo(follow);
+  },[notes,end,playing,barTicks,follow,seekTick,seekRevision,goTo]);
+
+  function page(direction) {
+    browse();
+    goTo(position.current+direction*VISIBLE_BARS,true);
+  }
 
   function measure(event) {
     const width=event.nativeEvent.layout.width/VISIBLE_BARS;
@@ -175,8 +190,8 @@ const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,pl
   return <View style={styles.panel}>
     <View style={styles.sidebar}>
       <View style={styles.arrows}>
-        <Arrow disabled={view.atStart} onPress={()=>goTo(position.current-VISIBLE_BARS,true)}/>
-        <Arrow next disabled={view.atEnd} onPress={()=>goTo(position.current+VISIBLE_BARS,true)}/>
+        <Arrow disabled={view.atStart} onPress={()=>page(-1)}/>
+        <Arrow next disabled={view.atEnd} onPress={()=>page(1)}/>
       </View>
       {tracks.map(track=>{
         const audible=!mutedParts.includes(track.id);
@@ -197,8 +212,8 @@ const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,pl
       })}
     </View>
     <View style={styles.viewport} onLayout={measure}>
-      {barWidth>0 && <FlatList key={barWidth} ref={list} horizontal data={data}
-        directionalLockEnabled nestedScrollEnabled bounces={false} showsHorizontalScrollIndicator={false}
+      {barWidth>0 && <FlatList key={barWidth} ref={list} nativeID="midi8-arrangement-bars" horizontal data={data}
+        directionalLockEnabled nestedScrollEnabled bounces={false} showsHorizontalScrollIndicator={Platform.OS!=='web'}
         getItemLayout={(_,i)=>({length:barWidth,offset:i*barWidth,index:i})} keyExtractor={String}
         initialNumToRender={4} maxToRenderPerBatch={8} windowSize={7} scrollEventThrottle={16}
         onContentSizeChange={()=>{
@@ -210,8 +225,7 @@ const TrackOverview=memo(function TrackOverview({notes,barTicks,beatCount,end,pl
         onScroll={event=>{
           if (layoutTarget.current===null) recordPosition(event.nativeEvent.contentOffset.x/barWidth);
         }}
-        onScrollBeginDrag={()=>{touching.current=true;}} onScrollEndDrag={()=>{touching.current=false;}}
-        onMomentumScrollBegin={()=>{touching.current=true;}} onMomentumScrollEnd={()=>{touching.current=false;}}
+        onScrollBeginDrag={browse}
         renderItem={({item})=><TimeBar bar={item} barTicks={barTicks} beats={beats} width={barWidth} index={index} end={end}
           cursorPosition={item===cursorBar?cursorPosition:null} cursorAtEnd={atCursorEnd && item===cursorBar}
           onOpenTrack={onOpenTrack} mutedParts={mutedParts}/>}

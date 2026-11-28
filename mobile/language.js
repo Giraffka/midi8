@@ -67,7 +67,8 @@ export function LanguageProvider({children}) {
   });
   const changeLanguage=useCallback(next=>{
     if (!languages.some(item=>item.id===next)) return;
-    SecureStore.setItem(preferenceKey,next);
+    const saved=SecureStore.setItem(preferenceKey,next);
+    if (saved?.then) return saved.then(()=>setLanguage(next));
     setLanguage(next);
   },[]);
   const t=useCallback((text,values)=>translate(language,text,values),[language]);

@@ -1,0 +1,47 @@
+@font-face { font-family:Ionicons; src:url("@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/Ionicons.ttf") format("truetype"); }
+@font-face { font-family:MaterialCommunityIcons; src:url("@expo/vector-icons/build/vendor/react-native-vector-icons/Fonts/MaterialCommunityIcons.ttf") format("truetype"); }
+
+html,body,#root { width:100%; height:100%; margin:0; overflow:hidden; }
+body { color-scheme:dark; background:#271938; color:#f5effa; font:14px/1.45 -apple-system,BlinkMacSystemFont,sans-serif; }
+#root { display:flex; flex-direction:column; }
+#root[aria-busy=true],#root[role=alert] { box-sizing:border-box; justify-content:center; align-items:center; padding:24px; }
+.midi8-icon { display:inline-flex; align-items:center; justify-content:center; flex:none; line-height:1; }
+button,[role=button],[role=tab],[role=radio],[role=checkbox],[role=link] { cursor:pointer; }
+[aria-disabled=true] { cursor:default; }
+:focus-visible { outline:2px solid #e08bb4; outline-offset:-2px; }
+.midi8-alert { color:#f5effa; background:#312141; border:1px solid #69557e; border-radius:14px; padding:20px; max-width:min(400px,83vw); }
+.midi8-alert::backdrop { background:#160c22bb; }
+.midi8-alert h2 { margin:0; font:700 20px "JetBrains Mono",monospace; }
+.midi8-alert p { white-space:pre-line; }
+.midi8-alert div { display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end; }
+.midi8-alert button { background:#3f2d51; color:#f5adce; border:1px solid #69557e; border-radius:7px; padding:7px 12px; font:inherit; }
+
+#midi8-body { min-width:0; min-height:0; }
+#midi8-nav { flex-shrink:0; }
+#midi8-arrangement-bars { cursor:grab; user-select:none; -webkit-user-select:none; }
+#midi8-arrangement-bars[data-dragging] * { cursor:grabbing; }
+.midi8-with-export { display:flex; flex-direction:column; }
+.midi8-with-export #root { flex:1; min-height:0; }
+.midi8-export { display:flex; justify-content:flex-end; padding:2px 6px 3px; background:#261b32; }
+.midi8-export button { color:#d2c7dc; background:#31253e; border:1px solid #54435f; border-radius:7px;
+  font:600 13px/28px "Segoe UI",sans-serif; padding:0 16px; cursor:grab; user-select:none; touch-action:none; }
+html:lang(ru) .midi8-export [data-lang=en], html:lang(en) .midi8-export [data-lang=ru] { display:none; }
+@media (min-width:780px) {
+  #midi8-workspace { display:grid; grid-template-columns:100px minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); }
+  #midi8-brand { grid-column:1/-1; grid-row:1; }
+  #midi8-body { grid-column:2; grid-row:2; }
+  #midi8-nav { grid-column:1; grid-row:2; flex-direction:column; justify-content:flex-start; gap:4px;
+    padding:12px 5px; border-top:0; border-right:1px solid #69557e; background:#312141; }
+  #midi8-nav > * { flex:none; border-radius:9px; min-height:58px; }
+  #midi8-nav > [aria-selected=true] { background:#3f2d51; }
+  #midi8-page-studio > div:first-child, #midi8-page-settings > div:first-child, #midi8-page-generate > div:first-child {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); align-items:start; align-content:start;
+  }
+  #midi8-page-studio > div:first-child > *, #midi8-page-settings > div:first-child > *, #midi8-page-generate > div:first-child > * {
+    grid-column:1/-1; min-width:0;
+  }
+  #midi8-page-studio #midi8-project-info, #midi8-page-settings #midi8-language, #midi8-page-settings #midi8-privacy,
+  #midi8-page-generate #midi8-instruments, #midi8-page-generate #midi8-meter { grid-column:1; }
+  #midi8-page-studio #midi8-transport, #midi8-page-settings #midi8-folder, #midi8-page-settings #midi8-developer,
+  #midi8-page-generate #midi8-duration, #midi8-page-generate #midi8-sections { grid-column:2; }
+}

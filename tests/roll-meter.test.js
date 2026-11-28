@@ -8,18 +8,20 @@ const meter=require('../mobile/meter');
 const {PARTS}=require('../mobile/engine');
 
 // Exercise the real React Native event handlers with a measured one-bar viewport.
-function viewer(file) {
-  const cells=[];
+function viewer(file,runEffects=false) {
+  let cells=[];
+  const componentCells=new Map();
+  const effects=[];
   let cursor=0;
   function slot(initial) {
     const i=cursor++;
     if (!(i in cells)) cells[i]=typeof initial==='function'?initial():initial;
     return i;
   }
-  const hooks={...React,memo:fn=>fn,useMemo:fn=>fn(),useCallback:fn=>fn,useEffect(){},useLayoutEffect(){},
+  const hooks={...React,memo:fn=>fn,useMemo:fn=>fn(),useCallback:fn=>fn,useEffect(fn){if(runEffects) effects.push(fn);},useLayoutEffect(){},
     useRef:value=>cells[slot(()=>({current:value}))],
     useState(initial){const i=slot(initial);return [cells[i],v=>{cells[i]=typeof v==='function'?v(cells[i]):v;}];}};
-  const mocks={react:hooks,'react-native':{View:'View',Text:'Text',ScrollView:'ScrollView',FlatList:'FlatList',
+  const mocks={react:hooks,'react-native':{Platform:{OS:'ios'},View:'View',Text:'Text',ScrollView:'ScrollView',FlatList:'FlatList',
     Pressable:'Pressable',StyleSheet:{create:s=>s},Animated:{View:'AnimatedView',FlatList:'AnimatedList',
       Value:class {constructor(value){this.value=value;}},multiply(){},modulo(){},event(){}}},
     './ui':{C:{},tracks:PARTS},'./language':{useLanguage:()=>({t:(v,data)=>v.replace(/\{(\w+)\}/g,(_,key)=>data[key]),language:'ru'})},
@@ -29,7 +31,14 @@ function viewer(file) {
     babelrc:false,configFile:false,plugins:['@babel/plugin-transform-react-jsx','@babel/plugin-transform-modules-commonjs']});
   const exports={};
   new Function('require','exports',code)(id=>mocks[id]??id,exports);
-  return {component:exports.default,render(fn,props){cursor=0;return fn(props);}};
+  return {component:exports.default,render(fn,props){
+    if (!componentCells.has(fn)) componentCells.set(fn,[]);
+    cells=componentCells.get(fn);
+    cursor=0;
+    const element=fn(props);
+    for (const effect of effects.splice(0)) effect();
+    return element;
+  }};
 }
 
 test('each guitar opens its own bar, toggles its own sound and edits its own notes',()=>{
@@ -71,6 +80,31 @@ function elements(node) {
   if (!node || typeof node!=='object') return [];
   return Array.isArray(node)?node.flatMap(elements):[node,...elements(node.props.children)];
 }
+
+test('the Studio ruler follows playback until browsed and follows again on an explicit seek',()=>{
+  const overview=viewer('ArrangementTracks',true);
+  const entry=overview.component({notes:[],lengthTicks:1920*24,progress:0,playing:true,mutedParts:[]});
+  let state=entry.props;
+  function render(changes={}) {
+    state={...state,...changes};
+    return elements(overview.render(entry.type,state));
+  }
+  render().find(el=>el.props.onLayout).props.onLayout({nativeEvent:{layout:{width:400}}});
+  const list=render().find(el=>el.type==='FlatList');
+  const offsets=[];
+  list.props.ref.current={scrollToOffset:({offset})=>offsets.push(offset)};
+  list.props.onContentSizeChange();
+  render({playingBar:2});
+  assert.deepEqual(offsets,[0,400]);
+  list.props.onScrollBeginDrag();
+  list.props.onScroll({nativeEvent:{contentOffset:{x:1600}}});
+  render({playingBar:4});
+  render({playingBar:6});
+  assert.deepEqual(offsets,[0,400]);
+  render({seekRevision:1,playingBar:1});
+  render({playingBar:2});
+  assert.deepEqual(offsets,[0,400,0,400]);
+});
 
 for (const [name,signature,bar,beat,subdivision] of [
   ['4/4 default',undefined,1920,480,'1/16'],['3/4',{numerator:3,denominator:4},1440,480,'1/16'],

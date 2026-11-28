@@ -1,6 +1,6 @@
 import React, {useEffect, useMemo, useState} from 'react';
 import {AccessibilityInfo, Animated, AppState, Easing, View} from 'react-native';
-import {C} from './ui';
+import {C, useNativeDriver} from './ui';
 
 const phraseDuration = 1280;
 const restDuration = 2300;
@@ -42,7 +42,7 @@ export default function StringsMark({size = 36}) {
       clock.setValue(0);
       const next = Animated.timing(clock, {
         toValue: phraseDuration, duration: phraseDuration, easing: Easing.linear,
-        useNativeDriver: true, isInteraction: false
+        useNativeDriver, isInteraction: false
       });
       animation = next;
       next.start(({finished}) => {

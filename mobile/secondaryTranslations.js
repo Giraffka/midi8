@@ -35,6 +35,8 @@ export default {
   '{notes}. Открыть редактор с такта {bar}':'{notes}. Open the editor at bar {bar}',
   'Первый такт':'First bar', 'Предыдущий такт':'Previous bar', 'Следующий такт':'Next bar', 'Последний такт':'Last bar',
   'Размер четыре четверти':'Four-four time', 'Нотная сетка':'Note grid',
+  'Щелчок добавляет или удаляет ноту. Перетащите ноту, чтобы переместить её. Колесо прокручивает высоту, Shift с колесом — такты. На трекпаде прокручивайте двумя пальцами.':
+    'Click to add or delete a note. Drag a note to move it. Scroll to change pitches or Shift-scroll to move through bars. On a trackpad, scroll with two fingers.',
   'Касание пустой клетки добавляет ноту, касание ноты удаляет её. Удерживайте ноту для редактирования или переноса. Перетащите линию для перемотки. Листайте сетку в любом направлении.':
     'Tap an empty cell to add a note or tap a note to delete it. Hold a note to edit or move it. Drag the playhead to seek. Swipe the grid to scroll.',
   'Новая нота':'New note', 'Длина':'Length', 'Длительность {value}':'Note length {value}', 'Сила':'Velocity',

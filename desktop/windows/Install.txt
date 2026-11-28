@@ -1,0 +1,30 @@
+midi8 — VST3 для Windows 10 и 11 x64
+
+Установка
+
+1. Закройте Cubase или LUNA. Распакуйте ZIP через «Извлечь всё».
+2. Скопируйте всю папку midi8.vst3 из архива в C:\Program Files\Common Files\VST3\.
+   Если Windows запросит разрешение на копирование, подтвердите его.
+3. Запустите Cubase. В Cubase 16 откройте Edit → Settings → Plug-ins → Instruments.
+   В Cubase 15 откройте Studio → VST Plug-in Manager → VST Instruments.
+   Нажмите Scan for New and Blocked Plug-ins и введите midi8 в строку поиска.
+   В списке должна появиться строка midi8, производитель Giraffka.
+4. В открытом проекте выберите Project → Add Track → Instrument, в поле Instrument выберите
+   midi8 и нажмите Add Track. Кнопка Edit Instrument со значком клавиатуры открывает окно midi8.
+
+Первый запуск
+
+Откройте «Генератор», выберите жанр и нажмите «Создать аккомпанемент».
+Включите воспроизведение с первого такта. Вкладка «Студия» открывает партии и редактор нот.
+Генерация по жанрам работает офлайн. Для генерации по промпту нужен личный ключ OpenAI API.
+
+Если midi8 отсутствует после сканирования, проверьте, есть ли он во вкладке Blocklist.
+Для LUNA откройте Plug-In Catalog → Manage Plug-Ins, включите VST3 и нажмите New Plug-Ins,
+затем выберите midi8 на инструментальной дорожке.
+
+Окно студии использует Microsoft Edge WebView2 Runtime. Если плагин сообщает, что компонент отсутствует,
+установите Evergreen Runtime x64 с сайта Microsoft и снова запустите музыкальную программу.
+https://developer.microsoft.com/microsoft-edge/webview2/
+
+Об ошибке можно написать в Telegram @giraffka. Укажите версию Windows, название и версию
+музыкальной программы и действие, на котором возникла ошибка.

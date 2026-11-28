@@ -1,6 +1,6 @@
 const {SECTION_TYPES,midiMarkers,readMarker,sectionsFromMarkers}=require('./sectionMarkers');
 const {chooseVariation,drumPattern,bassPattern,voiceChord,writeGuitars}=require('./localVariations');
-const {PPQ,MAX_BARS,MAX_TICKS,normalizeTimeSignature,isValidTimeSignature,
+const {PPQ,MAX_BARS,MAX_TICKS,METER_DENOMINATORS,normalizeTimeSignature,isValidTimeSignature,
   ticksPerBeat,ticksPerBar,maxProjectTicks}=require('./meter');
 const BAR_TICKS = PPQ * 4;
 const STEP_TICKS = PPQ / 4;
@@ -605,7 +605,7 @@ function repeatPhrase(phrase,motifBars,durationMinutes,durationSeconds,targetBar
     validateMidiNote(note);
     if (note.start+note.duration>motifTicks) throw Error('Нота выходит за пределы фразы.');
   }
-  if ((durationMinutes!=null || durationSeconds!=null) && lengthTicks<=motifTicks) {
+  if (lengthTicks<motifTicks || ((durationMinutes!=null || durationSeconds!=null) && lengthTicks===motifTicks)) {
     return {...phrase,notes:fitOpening(motif,0,lengthTicks),lengthTicks};
   }
   if (motifBars===8 && (durationMinutes!=null || durationSeconds!=null || targetBars>motifBars)) {
@@ -1050,7 +1050,7 @@ const degreeRanges = {bass:[-7,10],keys:[-14,14],violin:[-9,7],guitar1:[-4,14],g
 const phraseTonics = {bass:36,keys:60,violin:72,guitar1:48,guitar2:60};
 const maxLengthSteps = 256;
 
-function phraseSchema(bars,locked={},parts=PARTS) {
+function phraseSchema(bars,locked,parts,automatic) {
   const properties = {
     genre:{type:'string',enum:[...genreById.keys(),'custom']},
     key:{type:'integer',minimum:0,maximum:11},
@@ -1060,13 +1060,24 @@ function phraseSchema(bars,locked={},parts=PARTS) {
   for (const name of Object.keys(properties)) {
     if (locked[name]!=null) properties[name].enum=[locked[name]];
   }
+  if (automatic.meter) properties.timeSignature={
+    type:'object',additionalProperties:false,required:['numerator','denominator'],
+    properties:{numerator:{type:'integer',minimum:1,maximum:32},denominator:{type:'integer',enum:METER_DENOMINATORS}}
+  };
+  if (automatic.duration) properties.duration={
+    type:'object',additionalProperties:false,required:['unit','value'],
+    properties:{unit:{type:'string',enum:['bars','seconds']},value:{type:'integer',minimum:1,maximum:automatic.maxDuration}}
+  };
+  if (automatic.sections) properties.sectionTypes={
+    type:'array',maxItems:32,items:{type:'string',enum:SECTION_TYPES.map(type=>type.id)}
+  };
   for (const {id} of parts) {
     const event = {
       type:'array',minItems:4,maxItems:id==='drums'?4:5,
       items:{type:'integer',minimum:id==='drums'?0:degreeRanges[id][0],maximum:maxLengthSteps}
     };
     properties[id] = {
-      type:'object',additionalProperties:false,required:['patterns','order'],
+      type:automatic.instruments?['object','null']:'object',additionalProperties:false,required:['patterns','order'],
       properties:{
         patterns:{type:'array',minItems:1,maxItems:bars,items:{
           type:'array',maxItems:phraseEventsPerBar[id],items:event
@@ -1139,7 +1150,7 @@ function expandPhraseTrack(track,part,bars,key,scale,timeSignature) {
   return notes;
 }
 
-function parsePhrase(body,bars,locked,parts,timeSignature) {
+function parsePhrase(body,bars,locked,parts,meter,automatic,requested) {
   if (body?.status==='incomplete' && body.incomplete_details?.reason==='max_output_tokens') {
     throw Error('Фраза не уместилась в ответ. Попробуйте запросить более простой рисунок или выбрать меньше тактов.');
   }
@@ -1163,9 +1174,30 @@ function parsePhrase(body,bars,locked,parts,timeSignature) {
   if (!inRange(bpm,locked.bpm??30,locked.bpm??300)) throw Error('Модель вернула неверный темп.');
   if (!inRange(key,0,11) || (mode!=='major' && mode!=='minor')) throw Error('Модель вернула неверную тональность.');
   if (genre!=='custom' && !genreById.has(genre)) throw Error('Модель вернула неверный жанр.');
-  const notes = parts.flatMap(({id})=>expandPhraseTrack(phrase[id],id,bars,key,scaleIntervals[mode],timeSignature));
+  if (automatic.meter && !isValidTimeSignature(phrase.timeSignature)) throw Error('Некорректный музыкальный размер.');
+  const timeSignature=automatic.meter?normalizeTimeSignature(phrase.timeSignature):meter;
+  let {targetBars,durationSeconds,sectionTypes}=requested;
+  if (automatic.duration) {
+    const duration=phrase.duration;
+    if (!duration || !['bars','seconds'].includes(duration.unit) || !Number.isSafeInteger(duration.value) || duration.value<1)
+      throw Error('Некорректная длительность MIDI-проекта.');
+    if (duration.unit==='bars') targetBars=duration.value;
+    else durationSeconds=duration.value;
+  }
+  arrangementLength(targetBars,bpm,null,durationSeconds,timeSignature);
+  if (automatic.sections) {
+    if (!Array.isArray(phrase.sectionTypes) || phrase.sectionTypes.length>32 ||
+        !phrase.sectionTypes.every(id=>SECTION_TYPES.some(section=>section.id===id))) throw Error('Выберите тип части песни.');
+    sectionTypes=phrase.sectionTypes;
+  }
+  const notes = parts.flatMap(({id})=>{
+    if (automatic.instruments && phrase[id]===null) return [];
+    const lane=expandPhraseTrack(phrase[id],id,bars,key,scaleIntervals[mode],timeSignature);
+    if (automatic.explicitInstruments && !lane.length) throw Error('Модель оставила выбранный инструмент без нот.');
+    return lane;
+  });
   if (!notes.length) throw Error('Во фразе нет нот. Опишите, какие инструменты должны звучать.');
-  return {notes,genre,key,mode,bpm,timeSignature,lengthTicks:bars*ticksPerBar(timeSignature)};
+  return {notes,genre,key,mode,bpm,timeSignature,lengthTicks:bars*ticksPerBar(timeSignature),targetBars,durationSeconds,sectionTypes};
 }
 
 const billingErrors = new Map([
@@ -1219,35 +1251,43 @@ function openAiError(status, detail, retryAfter) {
   }
 }
 
-function formatArrangementPrompt(prompt,settings,bars,durationMinutes,instruments,durationSeconds,sectionTypes,timeSignature) {
-  const parts=selectedParts(instruments);
-  const parameters=['Инструменты — '+parts.map(part=>part.label).join(', ')];
-  const {numerator,denominator}=normalizeTimeSignature(timeSignature);
-  parameters.push('Размер — '+numerator+'/'+denominator);
+function chosenSections(ids) {
+  if (ids==null) return [];
+  if (!Array.isArray(ids)) throw Error('Выберите тип части песни.');
+  const wanted=new Set(ids);
+  const sections=SECTION_TYPES.filter(section=>wanted.has(section.id));
+  if (sections.length!==wanted.size) throw Error('Выберите тип части песни.');
+  return sections;
+}
+
+function formatArrangementPrompt(prompt,settings={},bars,durationMinutes,instruments,durationSeconds,sectionTypes,timeSignature) {
+  const parameters=[];
+  if (instruments?.length) parameters.push('Инструменты — '+selectedParts(instruments).map(part=>part.label).join(', '));
+  if (timeSignature!=null) {
+    const {numerator,denominator}=normalizeTimeSignature(timeSignature);
+    parameters.push('Размер — '+numerator+'/'+denominator);
+  }
   if (settings.genre!=null) parameters.push('Жанр — '+getGenre(settings.genre).label);
   if (settings.key!=null) parameters.push('Тоника — '+KEY_NAMES[settings.key]);
   if (settings.mode!=null) parameters.push('Лад — '+(settings.mode==='minor'?'минор':'мажор'));
   if (settings.bpm!=null) parameters.push('Темп — '+Number(settings.bpm)+' BPM');
-  const units=bars%10,teens=bars%100>=11 && bars%100<=14;
-  const unit=!teens && units===1?' такт':!teens && units>=2 && units<=4?' такта':' тактов';
-  const duration=durationSeconds!=null ? Math.floor(durationSeconds/60)+' мин '+durationSeconds%60+' с'
-    : durationMinutes!=null ? durationMinutes+' мин' : bars+unit;
-  parameters.push('Длительность — '+duration);
-  if (sectionTypes!=null) {
-    if (!Array.isArray(sectionTypes)) throw Error('Выберите тип части песни.');
-    const ids=new Set(sectionTypes);
-    const sections=SECTION_TYPES.filter(section=>ids.has(section.id));
-    if (sections.length!==ids.size) throw Error('Выберите тип части песни.');
-    if (sections.length) parameters.push('Структура — '+sections.map(section=>section.label).join(' → '));
-    if (sections.length>1) {
-      const unit=Math.min(...sections.map(section=>section.defaultBars));
-      parameters.push('Пропорции длительностей частей — '+sections.map(section=>section.defaultBars/unit).join(':'));
-    }
+  if (durationSeconds!=null) parameters.push('Длительность — '+Math.floor(durationSeconds/60)+' мин '+durationSeconds%60+' с');
+  else if (durationMinutes!=null) parameters.push('Длительность — '+durationMinutes+' мин');
+  else if (bars!=null) {
+    const units=bars%10,teens=bars%100>=11 && bars%100<=14;
+    const unit=!teens && units===1?' такт':!teens && units>=2 && units<=4?' такта':' тактов';
+    parameters.push('Длительность — '+bars+unit);
   }
-  return [prompt.trim(), 'Выбранные параметры', ...parameters].filter(Boolean).join('\n');
+  const sections=chosenSections(sectionTypes);
+  if (sections.length) parameters.push('Структура — '+sections.map(section=>section.label).join(' → '));
+  if (sections.length>1) {
+    const unit=Math.min(...sections.map(section=>section.defaultBars));
+    parameters.push('Пропорции длительностей частей — '+sections.map(section=>section.defaultBars/unit).join(':'));
+  }
+  return [prompt.trim(), parameters.length?'Выбранные параметры':'', ...parameters].filter(Boolean).join('\n');
 }
 
-function compositionInstructions(bars,settings,longForm,parts,timed,hasSections,timeSignature) {
+function compositionInstructions(bars,settings,longForm,parts,timed,hasSections,timeSignature,automatic) {
   const profile=profiles[settings.genre];
   const ids=parts.map(part=>part.id);
   const roles={
@@ -1258,27 +1298,38 @@ function compositionInstructions(bars,settings,longForm,parts,timed,hasSections,
     guitar1:'Guitar 1 is the rhythm guitar. Degree 0 is MIDI 48+key. Use degrees -4..14; voice playable chord grips, riffs, muted accents or arpeggios suited to the style. Let this guitar carry the pulse when it plays alone.',
     guitar2:'Guitar 2 is the lead guitar. Degree 0 is MIDI 60+key. Use degrees -7..14; develop a melodic hook with rests, passing tones and answering phrases. When both guitars play, place the lead against the rhythm guitar and give each its own line.'
   };
-  const bandGuide=profile && ['drums','keys','bass'].every(id=>ids.includes(id));
+  const bandGuide=profile && !automatic.instruments && ['drums','keys','bass'].every(id=>ids.includes(id));
   return [
-    'Compose a playable '+timeSignature.numerator+'/'+timeSignature.denominator+' arrangement using only these tracks: '+ids.join(', ')+'. The user input ends with a block headed «Выбранные параметры». These are explicit musical decisions and take priority over conflicting prose. Infer all other settings from the description. Use custom for genres outside the supported list. Key is the tonic pitch class, C=0 through B=11.',
+    'Compose a playable MIDI arrangement from the description. If the input includes a «Выбранные параметры» block, those manual choices take priority over conflicting prose. Infer everything else from the description, making musically appropriate choices where it leaves details open. Use custom for genres outside the supported list. Key is the tonic pitch class, C=0 through B=11.',
+    automatic.instruments
+      ? 'Choose the instrumentation from the description. Available tracks: '+ids.join(', ')+'. For a solo use just that track. Return null for each unused or explicitly excluded instrument. Write notes for at least one track.'
+      : 'Use only these tracks: '+ids.join(', ')+'. '+(automatic.explicitInstruments?'Write a sounding part for each of these manually selected instruments.':'If asked to omit a part, leave it silent.'),
+    automatic.meter
+      ? 'Set timeSignature to the meter in the description, or choose a suitable one. Write every bar in that meter.'
+      : 'Write in '+timeSignature.numerator+'/'+timeSignature.denominator+' time.',
+    automatic.duration && 'Set duration to the final song length inferred from the description, independently of the source phrase. Use bars for bar counts and seconds for clock times (convert minutes to seconds). If no length is specified, choose a suitable musical length. Do not exceed '+MAX_BARS+' bars or '+MAX_TICKS+' MIDI ticks at 480 PPQ.',
     bandGuide && 'Selected style: '+profile.guide+' Use this as a rhythmic reference, honouring explicit requests about feel and space.',
-    'Establish a recognizable motif and an intentional cadence. Match the density to the style. Coordinate harmony and phrasing across the selected parts; give each a distinct role. If asked to omit a part, leave it silent.',
+    'Establish a recognizable motif and an intentional cadence. Match the density to the style. Coordinate harmony and phrasing across the sounding parts; give each a distinct role.',
     hasSections
       ? 'Write exactly '+bars+' source '+(bars===1?'bar':'bars')+' for the explicit song structure in «Структура». Follow its section order and approximate relative durations inside the total requested length. Shape the sections audibly: introduce the motif in an intro, leave room in a verse, emphasize a chorus hook, contrast a bridge, strip down a breakdown and resolve an outro. Use only the requested sections. When a section is shorter than a bar, change the rhythm or voicing within the bar.'
+      : automatic.sections
+      ? 'Infer sectionTypes from the description. Keep the order and any repeated sections, or return [] for an undivided phrase or loop. Write '+bars+' source bars for this form. The app fits the source to the final duration. Divide it proportionally: a verse or chorus has weight 2; intro, bridge, breakdown and outro have weight 1. Change phrasing inside a bar when needed. For an undivided long song, develop the opening material in the second half. For a short target, put the motif near the start.'
       : longForm
       ? 'Write an eight-bar source for the requested song length. Bars 1–4 are the main theme A. Bars 5–8 form a related answer B: develop the theme by changing the groove, voicing or turnaround as the description suggests. Each four-bar unit must flow back to A or B. If the user wants an unchanging loop, use the same material in A and B.'
       : 'Write exactly '+bars+' bars. Shape the phrase across the requested length and make the ending lead back into the opening.',
     timed && 'The specified minutes and seconds are the final playback length. The app fits these source bars to that time at the chosen BPM. For a short clip put a distinctive attack near the beginning and write a phrase that fits the time.',
-    'For each selected track write a bank of distinct one-bar patterns. order contains exactly '+bars+' zero-based pattern indices, one per source bar. Reuse patterns for recurring figures. A pattern may be empty for rests. Each notated beat has four equal steps. Local event starts run from 0 to '+(timeSignature.numerator*4-1)+'; lengths are in those steps and may sustain across the bar line. BPM always measures quarter notes per minute. Use velocities 1..127.',
+    'For each sounding track write a bank of distinct one-bar patterns. order contains exactly '+bars+' zero-based pattern indices, one per source bar. Reuse patterns for recurring figures. A pattern may be empty for rests. Each notated beat has four equal steps. Local event starts run from 0 to '+(automatic.meter?'(4 × timeSignature.numerator − 1)':timeSignature.numerator*4-1)+'; lengths are in those steps and may sustain across the bar line. BPM always measures quarter notes per minute. Use velocities 1..127.',
     ids.some(id=>id!=='drums') && 'Pitched tracks use [diatonic degree, start, length, velocity] with an optional fifth integer (-1 or +1 semitone) for chromatic passing notes or borrowed harmony. Degree 0 is the tonic, 2 the third, 4 the fifth, 7 the octave; negative degrees descend. Use natural minor or major as selected.',
     ...ids.map(id=>roles[id])
   ].filter(Boolean).join('\n');
 }
 
-async function requestArrangement({apiKey,prompt,genre,key,mode,bpm,promptParameters,projectTempo=false,bars=4,durationMinutes,durationSeconds,instruments,sectionTypes,timeSignature,signal}) {
+async function requestArrangement({apiKey,prompt,genre,key,mode,bpm,promptParameters,projectTempo=false,bars,durationMinutes,durationSeconds,instruments,sectionTypes,timeSignature,inferFromPrompt=false,signal}) {
   if (typeof apiKey!=='string' || !apiKey.trim()) throw Error('Введите собственный API-ключ OpenAI.');
   if (typeof prompt!=='string' || !prompt.trim()) throw Error('Опишите аккомпанемент.');
-  const parts=selectedParts(instruments);
+  const automaticInstruments=inferFromPrompt && (instruments==null || (Array.isArray(instruments) && instruments.length===0));
+  const parts=automaticInstruments?PARTS:selectedParts(instruments);
+  const sections=chosenSections(sectionTypes);
   const settings=promptParameters ?? {genre,key,mode,bpm};
   if ((settings.genre!=null && !getGenre(settings.genre)) ||
       (settings.key!=null && !inRange(settings.key,0,11)) ||
@@ -1288,21 +1339,29 @@ async function requestArrangement({apiKey,prompt,genre,key,mode,bpm,promptParame
   }
   const seconds=targetSeconds(durationMinutes,durationSeconds);
   const meter=normalizeTimeSignature(timeSignature);
+  const automatic={
+    instruments:automaticInstruments,explicitInstruments:inferFromPrompt && !automaticInstruments,
+    meter:inferFromPrompt && timeSignature==null,
+    duration:inferFromPrompt && bars==null && seconds==null,
+    sections:inferFromPrompt && sections.length===0,
+    maxDuration:Math.max(MAX_BARS,maxDurationSeconds(settings.bpm??30))
+  };
+  const targetBars=seconds==null?(bars??(automatic.duration?null:4)):null;
   const barTicks=ticksPerBar(meter);
-  arrangementLength(bars,settings.bpm??30,durationMinutes,durationSeconds,meter);
+  if (!automatic.duration) arrangementLength(targetBars,settings.bpm??30,null,seconds,meter);
   // Return a source phrase. The full song length in the input also drives local expansion.
-  const sourceBars=durationMinutes!=null ? 8 : durationSeconds!=null
+  const sourceBars=automatic.duration || durationMinutes!=null ? 8 : durationSeconds!=null
     ? Math.min(8,Math.max(1,Math.ceil(durationSeconds*(settings.bpm??120)*PPQ/(60*barTicks))))
-    : bars>16 ? 8 : bars;
-  const longForm=sourceBars===8 && (seconds!=null || bars>16);
-  const schema=phraseSchema(sourceBars,settings,parts);
+    : targetBars>16 ? 8 : targetBars;
+  const longForm=sourceBars===8 && (seconds!=null || targetBars>16 || automatic.duration);
+  const schema=phraseSchema(sourceBars,settings,parts,automatic);
   if (seconds!=null) schema.properties.bpm.maximum=Math.min(schema.properties.bpm.maximum,Math.floor(maxProjectTicks(meter)*60/(PPQ*seconds)));
   const payload={
     model:ARRANGEMENT_MODEL.id,
     reasoning:{effort:'low'},
     store:false,
-    instructions:compositionInstructions(sourceBars,settings,longForm,parts,durationSeconds!=null,sectionTypes?.length>0,meter),
-    input:formatArrangementPrompt(prompt,settings,bars,durationMinutes,instruments,durationSeconds,sectionTypes,meter),
+    instructions:compositionInstructions(sourceBars,settings,longForm,parts,durationSeconds!=null,sections.length>0,meter,automatic),
+    input:formatArrangementPrompt(prompt,settings,bars,durationMinutes,instruments,durationSeconds,sectionTypes,timeSignature),
     max_output_tokens:Math.min(8192,512+(longForm?4:sourceBars)*(512+128*Math.max(0,parts.length-4))),
     text:{format:{type:'json_schema',name:'accompaniment_phrase',strict:true,schema}}
   };
@@ -1331,9 +1390,9 @@ async function requestArrangement({apiKey,prompt,genre,key,mode,bpm,promptParame
   if (signal?.aborted) throw Error('Генерация отменена.');
   if (controller.signal.aborted) throw Error('OpenAI не ответил вовремя. Попробуйте ещё раз.');
   if (!response.ok) throw openAiError(response.status,body?.error,response.headers?.get?.('Retry-After'));
-  const phrase=parsePhrase(body,sourceBars,settings,parts,meter);
-  if (seconds!=null) arrangementLength(bars,phrase.bpm,durationMinutes,durationSeconds,meter);
-  return phrase;
+  return parsePhrase(body,sourceBars,settings,parts,meter,automatic,{
+    targetBars,durationSeconds:seconds,sectionTypes:sections.map(section=>section.id)
+  });
 }
 
 module.exports={

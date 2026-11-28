@@ -1,6 +1,8 @@
 /node_modules/
 /.expo/
 /dist/
+/desktop/build/
+/desktop/node_modules/
 /.local-archive/
 .DS_Store
 .env

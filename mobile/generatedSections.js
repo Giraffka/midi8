@@ -2,10 +2,7 @@ const {MAX_NOTES,makeNote}=require('./engine');
 const {ticksPerBar,ticksPerBeat}=require('./meter');
 const {SECTION_TYPES}=require('./sectionMarkers');
 
-function planSections(ids,length,barTicks,beatTicks) {
-  const wanted=new Set(ids);
-  const types=SECTION_TYPES.filter(type=>wanted.has(type.id));
-  if (types.length!==wanted.size) throw Error('Выберите тип части песни.');
+function planSections(types,length,barTicks,beatTicks) {
   if (!Number.isSafeInteger(length) || length<types.length) throw Error('Некорректная длительность MIDI-проекта.');
   // Prefer phrase boundaries; even a one-second clip can contain all six parts.
   const unit=[4*barTicks,barTicks,beatTicks,beatTicks/4,1].find(size=>size*types.length<=length);
@@ -145,12 +142,15 @@ function fitBudget(chunks,limit) {
   });
 }
 
-function arrangeGeneratedSections(arrangement,ids=[],sourcePhrase=arrangement) {
+function arrangeGeneratedSections(arrangement,ids=[],sourcePhrase=arrangement,preserveOrder=false) {
   if (!Array.isArray(ids)) throw Error('Выберите тип части песни.');
   if (!ids.length) return arrangement;
+  const selected=ids.map(id=>SECTION_TYPES.find(type=>type.id===id));
+  if (selected.includes(undefined)) throw Error('Выберите тип части песни.');
+  const types=preserveOrder?selected:SECTION_TYPES.filter(type=>selected.includes(type));
   const barTicks=ticksPerBar(arrangement.timeSignature),beatTicks=ticksPerBeat(arrangement.timeSignature);
-  const sections=planSections(ids,arrangement.lengthTicks,barTicks,beatTicks);
-  const authored=planSections(ids,sourcePhrase.lengthTicks,barTicks,beatTicks);
+  const sections=planSections(types,arrangement.lengthTicks,barTicks,beatTicks);
+  const authored=planSections(types,sourcePhrase.lengthTicks,barTicks,beatTicks);
   const source=[...sourcePhrase.notes].sort((a,b)=>a.start-b.start);
   const reserved=new Set(source.map(n=>n.id)), emitted=new Set();
   function assignId(note) {

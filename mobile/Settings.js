@@ -42,9 +42,9 @@ export default function Settings() {
     finally {running.current=false;if(mounted.current)setBusy(false);}
   }
 
-  function selectLanguage(next) {
+  async function selectLanguage(next) {
     setError('');
-    try {changeLanguage(next);}
+    try {await changeLanguage(next);}
     catch {setError('Не удалось сохранить язык.');}
   }
 
@@ -56,7 +56,7 @@ export default function Settings() {
 
   return <>
     <Heading title="Настройки"/>
-    <View style={s.panel}>
+    <View nativeID="midi8-language" style={s.panel}>
       <HeadingText accessibilityRole="header" style={s.h2}>{t('Язык интерфейса')}</HeadingText>
       <View style={styles.languages} accessibilityRole="radiogroup">
         {languages.map(item=>{
@@ -70,7 +70,7 @@ export default function Settings() {
         })}
       </View>
     </View>
-    <View style={s.panel}>
+    <View nativeID="midi8-folder" style={s.panel}>
       <HeadingText accessibilityRole="header" style={s.h2}>{t('Папка для MIDI')}</HeadingText>
       <View style={s.row}><Icon name="folder-outline" size={21} color={C.mist}/>
         <Text style={[s.body,styles.flex]}>{folder?.name || t(busy?'Загрузка…':'Спрашивать при сохранении')}</Text>
@@ -82,12 +82,12 @@ export default function Settings() {
         {folder && <Action compact label="Спрашивать при сохранении" disabled={busy} onPress={()=>updateFolder(true)}/>}
       </View>
     </View>
-    <View style={s.panel}>
+    <View nativeID="midi8-privacy" style={s.panel}>
       <HeadingText accessibilityRole="header" style={s.h2}>{t('Конфиденциальность')}</HeadingText>
       <Text style={s.body}>{t('Разработчик midi8 не собирает данные о вас. Ваши проекты и настройки хранятся на устройстве, а сохранённый API-ключ — в его защищённом хранилище.')}</Text>
       <Text style={s.body}>{t('Генерация по жанру работает локально. При генерации по промпту приложение отправляет текст и музыкальные параметры напрямую в OpenAI с вашим ключом. При расшифровке диктовки в OpenAI отправляется аудиозапись.')}</Text>
     </View>
-    <View style={s.panel}>
+    <View nativeID="midi8-developer" style={s.panel}>
       <HeadingText accessibilityRole="header" style={s.h2}>{t('Разработчик')}</HeadingText>
       <Text style={s.body}>{t('Предложения по новым функциям и сообщения об ошибках.')}</Text>
       <View>{contacts.map((contact,index)=><Pressable key={contact.name} accessibilityRole="link"
